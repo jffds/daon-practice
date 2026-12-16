@@ -1,0 +1,17 @@
+# 비밀값
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+.wrangler/
+
+# 테스트 DB
+*.db
+*.sqlite
+*.sqlite3
+
+# 신청 내역
+테스트신청.csv
+테스트신청.json
+
+node_modules/

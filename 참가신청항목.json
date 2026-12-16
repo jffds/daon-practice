@@ -1,0 +1,117 @@
+{
+  "notice": "교육용 가상 자료 · 실재 기관·행사와 무관 · 실제 모집 아님",
+  "event_id": "daon-fest-2026",
+  "selectable_program_ids": [
+    "P01",
+    "P02",
+    "P03"
+  ],
+  "fields": [
+    {
+      "key": "name",
+      "label": "대표자 이름",
+      "type": "text",
+      "required": true,
+      "rule": "앞뒤 공백 제거 후 1~20자",
+      "example": "가상참가자01"
+    },
+    {
+      "key": "phone",
+      "label": "연락처",
+      "type": "tel",
+      "required": true,
+      "rule": "휴대전화 형식 010-0000-0000 (하이픈 없이 01000000000도 허용)",
+      "pattern": "^010-?\\d{4}-?\\d{4}$",
+      "example": "010-0000-0001"
+    },
+    {
+      "key": "party_size",
+      "label": "총 참가인원(대표자 포함)",
+      "type": "number",
+      "required": true,
+      "rule": "1~10 사이 정수 · 0·음수·소수 거절 (상한 10은 교육용 가정)",
+      "min": 1,
+      "max": 10,
+      "example": 3
+    },
+    {
+      "key": "program_ids",
+      "label": "희망 프로그램",
+      "type": "checkbox",
+      "required": true,
+      "rule": "1개 이상 · 신청 선택 가능한 프로그램 ID(P01·P02·P03)만",
+      "example": [
+        "P01",
+        "P03"
+      ]
+    },
+    {
+      "key": "consent",
+      "label": "개인정보 수집·이용 동의(교육용 안내)",
+      "type": "checkbox",
+      "required": true,
+      "rule": "반드시 true · 미동의면 거절",
+      "example": true
+    },
+    {
+      "key": "request_key",
+      "label": "요청키(화면에 보이지 않음)",
+      "type": "hidden",
+      "required": true,
+      "rule": "신청 화면을 열 때 한 번 만든 임의 값 · 같은 요청키로 다시 오면 새로 저장하지 않고 처음 접수번호를 돌려줌",
+      "example": "test-key-0001"
+    }
+  ],
+  "excluded_fields": [
+    "국적",
+    "출신 국가·민족",
+    "생년월일",
+    "외국인등록번호·주민등록번호",
+    "주소",
+    "가족 상세정보",
+    "건강정보"
+  ],
+  "responses": [
+    {
+      "case": "저장 성공",
+      "status": 201,
+      "screen": "접수번호가 있는 '접수 완료'"
+    },
+    {
+      "case": "같은 요청키 재전송(중복 클릭)",
+      "status": 201,
+      "screen": "처음과 같은 접수번호 · 새로 저장하지 않음"
+    },
+    {
+      "case": "필수 누락·미동의·인원 0 이하·잘못된 연락처·없는 프로그램",
+      "status": 400,
+      "screen": "무엇을 고칠지 안내 · 접수 완료 표시 안 함"
+    },
+    {
+      "case": "서버·DB 오류",
+      "status": "500 또는 503",
+      "screen": "접수 완료 표시 안 함(가짜 성공 금지) · 같은 요청키로 재시도 안내 · 오류 응답이어도 실제 저장 여부는 불명일 수 있음"
+    },
+    {
+      "case": "통신 실패(응답 없음)",
+      "status": null,
+      "screen": "'접수 결과 미확인' 안내 · 가짜 성공 금지 · 같은 요청키로 재시도"
+    },
+    {
+      "case": "로그인 안 한 관리자 목록 요청",
+      "status": 401,
+      "screen": "목록 내용 없음"
+    }
+  ],
+  "admin": {
+    "binding": "DB",
+    "secret_name": "ADMIN_PASSWORD",
+    "rules": [
+      "관리자 비밀번호는 코드·화면·URL·GitHub에 넣지 않고 Cloudflare secret과 로컬 .dev.vars에서만 읽는다",
+      "로그인 성공 시 HttpOnly·Secure·SameSite 쿠키로 서버 세션을 만든다(배포 HTTPS는 항상 Secure · 로컬 http+loopback+명시 환경변수 세 조건일 때만 호환성 예외)",
+      "잘못된 비밀번호 반복 시도를 제한하고 요청 Origin을 확인한다(권장)",
+      "로그인하지 않은 목록 API 호출은 401(또는 403)로 막는다",
+      "신청 목록 응답에는 Cache-Control: no-store를 붙인다"
+    ]
+  }
+}
