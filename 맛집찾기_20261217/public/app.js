@@ -1,11 +1,13 @@
 const CATEGORIES = ["전체", "한식", "중식", "일식", "양식", "분식", "치킨", "카페", "기타"];
+const ICONS = { 전체: "🍽️", 한식: "🍚", 중식: "🥟", 일식: "🍣", 양식: "🍝", 분식: "🍜", 치킨: "🍗", 카페: "☕", 기타: "🍴" };
 const RADII = [
   { label: "500m", value: 500 },
   { label: "1km", value: 1000 },
   { label: "3km", value: 3000 },
 ];
 
-const state = { position: null, radius: 1000, category: "전체", places: [] };
+// position은 검색 중심, origin은 길찾기 출발지(내 위치 또는 입력한 곳)예요.
+const state = { position: null, origin: null, radius: 1000, category: "전체", sort: "distance", places: [], summaries: {} };
 let searchCount = 0;
 let locationCount = 0;
 
@@ -21,6 +23,21 @@ function element(tag, className, text) {
 function setStatus(id, message, isError = false) {
   $(id).textContent = message;
   $(id).classList.toggle("error", isError);
+}
+
+// "음식점 > 한식 > 국밥" → "한식"
+function kindOf(place) {
+  const kind = place.category.split(">")[1]?.trim();
+  if (kind === "카페") return "카페";
+  return CATEGORIES.includes(kind) ? kind : "기타";
+}
+const detailOf = (place) => place.category.split(">").at(-1).trim();
+
+async function getJson(url) {
+  const response = await fetch(url);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "서버에 연결하지 못했어요.");
+  return data;
 }
 
 // 지도: 키가 있을 때만 카카오 지도를 불러와요.
@@ -59,12 +76,29 @@ function loadMapSdk() {
 
 const latLng = ({ x, y }) => new kakao.maps.LatLng(y, x);
 
+function svgImage(svg, width, height, x, y) {
+  return new kakao.maps.MarkerImage(`data:image/svg+xml,${encodeURIComponent(svg)}`, new kakao.maps.Size(width, height), {
+    offset: new kakao.maps.Point(x, y),
+  });
+}
+
+// 음식 종류 그림이 들어간 주황색 핀
+const pinImage = (kind) =>
+  svgImage(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="40"><path d="M16 39C9 30 2 24 2 16a14 14 0 1 1 28 0c0 8-7 14-14 23z" fill="#ff7a21" stroke="white" stroke-width="2"/><circle cx="16" cy="16" r="10" fill="white"/><text x="16" y="21" font-size="13" text-anchor="middle">${ICONS[kind]}</text></svg>`,
+    32, 40, 16, 40
+  );
+
+// 출발지는 파란 점으로 가게 핀과 구분해요.
+const myPinImage = () =>
+  svgImage('<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="8" fill="#2563eb" stroke="white" stroke-width="3"/></svg>', 22, 22, 11, 11);
+
 async function showMap() {
   const current = searchCount;
   try {
     await loadMapSdk();
   } catch (error) {
-    setStatus("mapStatus", error.message);
+    setStatus("mapStatus", error.message, true);
     return;
   }
   if (current !== searchCount) return;
@@ -75,16 +109,17 @@ async function showMap() {
   if (!map) {
     map = new kakao.maps.Map($("map"), { center, level: 4 });
     infoWindow = new kakao.maps.InfoWindow({ removable: true });
+    kakao.maps.event.addListener(map, "dragend", () => ($("research").hidden = false));
   }
   clearMarkers();
 
   const bounds = new kakao.maps.LatLngBounds();
   bounds.extend(center);
-  markers.set("me", new kakao.maps.Marker({ map, position: center, title: "내 위치", image: myPinImage() }));
+  markers.set("me", new kakao.maps.Marker({ map, position: latLng(state.origin), title: "출발지", image: myPinImage() }));
 
   for (const place of state.places) {
     const position = latLng(place);
-    const marker = new kakao.maps.Marker({ map, position, title: place.name });
+    const marker = new kakao.maps.Marker({ map, position, title: place.name, image: pinImage(kindOf(place)) });
     kakao.maps.event.addListener(marker, "click", () => select(place, true));
     markers.set(place.id, marker);
     bounds.extend(position);
@@ -92,14 +127,6 @@ async function showMap() {
 
   if (state.places.length) map.setBounds(bounds);
   else map.setCenter(center);
-}
-
-// 내 위치는 파란 점으로 가게 핀과 구분해요.
-function myPinImage() {
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="8" fill="#2563eb" stroke="white" stroke-width="3"/></svg>';
-  return new kakao.maps.MarkerImage(`data:image/svg+xml,${encodeURIComponent(svg)}`, new kakao.maps.Size(22, 22), {
-    offset: new kakao.maps.Point(11, 11),
-  });
 }
 
 function clearMarkers() {
@@ -113,15 +140,15 @@ function select(place, fromMap) {
   $("list").querySelector(".selected")?.classList.remove("selected");
   item?.classList.add("selected");
 
+  if (fromMap) item?.scrollIntoView({ behavior: "smooth", block: "start" });
   const marker = markers.get(place.id);
   if (!marker) return;
   infoWindow.setContent(element("div", "pin-label", place.name));
   infoWindow.open(map, marker);
   map.panTo(marker.getPosition());
-  (fromMap ? item : $("map"))?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-// 길찾기: 내 위치에서 고른 가게까지
+// 길찾기: 출발지에서 고른 가게까지
 let destination = null;
 let routeLines = [];
 let routeCount = 0;
@@ -155,7 +182,7 @@ function openRoute(place) {
   destination = place;
   $("route").hidden = false;
   $("routeTitle").textContent = `내 위치 → ${place.name}`;
-  $("routeCar").href = `https://map.kakao.com/link/by/car/${linkPoint("출발", state.position)}/${linkPoint(place.name, place)}`;
+  $("routeCar").href = `https://map.kakao.com/link/by/car/${linkPoint("출발", state.origin)}/${linkPoint(place.name, place)}`;
   select(place, false);
   showRoute("walk");
   $("route").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -168,8 +195,8 @@ async function showRoute(mode) {
   setStatus("routeStatus", "경로를 찾는 중이에요…");
   const params = new URLSearchParams({
     mode,
-    sx: state.position.x,
-    sy: state.position.y,
+    sx: state.origin.x,
+    sy: state.origin.y,
     ex: destination.x,
     ey: destination.y,
   });
@@ -215,57 +242,82 @@ function drawRoute(routes, index) {
   if (routeLines.length) map.setBounds(bounds);
 }
 
-// 사진: 누를 때만 검색하고, 같은 가게는 다시 검색하지 않아요.
+// 사진: 화면에 보이는 카드만 검색해요.
 const photoCache = new Map();
+const photoTimes = [];
+const PHOTOS_PER_MINUTE = 30; // 요청 제한(1분 60번)의 절반만 사진에 써요.
 
-function photoBox(place) {
-  const button = element("button", "go", "사진 보기");
-  button.type = "button";
-  button.setAttribute("aria-expanded", "false");
-  const box = element("div", "photos");
-  box.hidden = true;
-  let loaded = false;
-
-  button.addEventListener("click", async () => {
-    box.hidden = !box.hidden;
-    button.textContent = box.hidden ? "사진 보기" : "사진 닫기";
-    button.setAttribute("aria-expanded", String(!box.hidden));
-    if (box.hidden || loaded) return;
-    loaded = true;
-    box.replaceChildren(element("p", "note", "사진을 찾는 중이에요…"));
-    try {
-      if (!photoCache.has(place.id)) {
-        const params = new URLSearchParams({ name: place.name, address: place.address });
-        photoCache.set(place.id, (await getJson(`/api/photos?${params}`)).photos);
-      }
-      showPhotos(box, place, photoCache.get(place.id));
-    } catch (error) {
-      loaded = false; // 다시 누르면 새로 시도해요.
-      box.replaceChildren(element("p", "note", error.message));
+const photoObserver = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      photoObserver.unobserve(entry.target);
+      loadPhotos(entry.target);
     }
-  });
-  return { button, box };
+  },
+  { root: $("sheet"), rootMargin: "80px" }
+);
+
+function photoNote(box, text, retry) {
+  box.classList.add("empty");
+  const note = element("p", "note", text);
+  box.replaceChildren(note);
+  if (retry) {
+    const button = element("button", "", "다시 보기");
+    button.type = "button";
+    button.addEventListener("click", retry);
+    box.append(button);
+  }
+}
+
+async function loadPhotos(box) {
+  const place = state.places.find((p) => p.id === box.dataset.photos);
+  if (!place || !box.isConnected) return;
+  const retry = () => {
+    box.classList.remove("empty");
+    box.replaceChildren();
+    loadPhotos(box);
+  };
+
+  if (!photoCache.has(place.id)) {
+    const now = Date.now();
+    while (photoTimes.length && now - photoTimes[0] > 60000) photoTimes.shift();
+    if (photoTimes.length >= PHOTOS_PER_MINUTE) {
+      photoNote(box, "사진 요청이 많아 잠시 쉬어요.", retry);
+      return;
+    }
+    photoTimes.push(now);
+    const params = new URLSearchParams({ name: place.name, address: place.address });
+    try {
+      photoCache.set(place.id, (await getJson(`/api/photos?${params}`)).photos);
+    } catch (error) {
+      photoNote(box, error.message, retry);
+      return;
+    }
+  }
+  showPhotos(box, place, photoCache.get(place.id));
 }
 
 function showPhotos(box, place, photos) {
   if (!photos.length) {
-    box.replaceChildren(element("p", "note", "사진 없음"));
+    photoNote(box, "사진 없음");
     return;
   }
-  const links = photos.map((photo, index) => {
-    const link = element("a");
-    link.href = photo.page;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    const image = element("img");
-    image.referrerPolicy = "no-referrer";
-    image.alt = `${place.name} 검색 사진 ${index + 1} (출처: ${photo.site})`;
-    image.addEventListener("error", () => link.remove());
-    image.src = photo.thumb;
-    link.append(image, element("span", "", photo.site));
-    return link;
-  });
-  box.replaceChildren(...links, element("p", "note", "웹 검색 사진이라 실제 가게와 다를 수 있어요."));
+  box.replaceChildren(
+    ...photos.map((photo, index) => {
+      const link = element("a");
+      link.href = photo.page;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      const image = element("img");
+      image.referrerPolicy = "no-referrer";
+      image.alt = `${place.name} 검색 사진 ${index + 1} (출처: ${photo.site})`;
+      image.addEventListener("error", () => link.remove());
+      image.src = photo.thumb;
+      link.append(image, element("span", "", photo.site));
+      return link;
+    })
+  );
 }
 
 // 별점과 리뷰: 서버에 저장해서 여러 사람의 평균을 보여 줘요.
@@ -323,24 +375,41 @@ async function loadSummaries() {
     const { places } = await feedbackRequest(`/api/feedback?ids=${ids.join(",")}`);
     if (current !== searchCount) return;
     ids.forEach((id) => feedbackViews.get(id)?.show(places[id]));
+    applySort();
   } catch (error) {
     if (current !== searchCount) return;
     ids.forEach((id) => feedbackViews.get(id)?.fail(error.message));
   }
 }
 
-function feedbackBlock(place) {
-  const block = element("div", "feedback");
-  const average = element("div", "average", "평점을 불러오는 중이에요…");
-  const stars = element("div", "stars");
-  const message = element("p", "note");
-  message.setAttribute("role", "status");
-  const toggle = element("button", "go", "리뷰 보기·쓰기");
+function applySort() {
+  const average = (p) => state.summaries[p.id]?.average ?? 0;
+  const count = (p) => state.summaries[p.id]?.count ?? 0;
+  const sorted = [...state.places].sort((a, b) =>
+    state.sort === "rating" ? average(b) - average(a) || count(b) - count(a) || a.distance - b.distance : a.distance - b.distance
+  );
+  const items = new Map([...$("list").children].map((item) => [item.dataset.id, item]));
+  $("list").append(...sorted.map((place) => items.get(place.id)));
+}
+
+// 카드 한 장에 평점, 최근 리뷰, 내 별점, 리뷰 목록을 만들어요.
+function feedbackParts(place) {
+  const rating = element("div", "rating", "평점을 불러오는 중…");
+  const preview = element("button", "preview");
+  preview.type = "button";
+  preview.hidden = true;
+  const toggle = element("button", "", "★ 별점·리뷰");
   toggle.type = "button";
   toggle.setAttribute("aria-expanded", "false");
+  const detail = element("div", "detail");
+  detail.hidden = true;
+  const stars = element("div", "mystars");
   const panel = element("div", "reviews");
-  panel.hidden = true;
-  let summary = { average: null, count: 0, reviews: 0, mine: null };
+  const message = element("p", "note");
+  message.setAttribute("role", "status");
+  detail.append(stars, panel, message);
+
+  let summary = { average: null, count: 0, reviews: 0, mine: null, latest: null };
   let busy = false;
 
   const drawStars = () => {
@@ -361,13 +430,26 @@ function feedbackBlock(place) {
     }
   };
 
+  const drawRating = () => {
+    const badge = element("span", summary.count ? "badge" : "badge none", summary.count ? summary.average.toFixed(1) : "–");
+    const meter = element("span", "meter");
+    meter.setAttribute("aria-hidden", "true");
+    const fill = element("span", "", "★★★★★");
+    fill.style.width = `${((summary.average || 0) / 5) * 100}%`;
+    meter.append(fill);
+    rating.replaceChildren(badge, meter, element("span", "", summary.count ? `평가 ${summary.count}명` : "아직 평가 없음"));
+  };
+
   const show = (next) => {
     summary = next;
-    average.textContent = summary.count ? `★ ${summary.average.toFixed(1)} (${summary.count}명)` : "아직 별점이 없어요";
-    toggle.dataset.count = summary.reviews;
-    if (panel.hidden) toggle.textContent = `리뷰 ${summary.reviews}개 보기·쓰기`;
-    message.textContent = "";
+    state.summaries[place.id] = next;
+    drawRating();
     drawStars();
+    preview.hidden = !next.latest;
+    preview.replaceChildren();
+    if (next.latest) preview.append(element("b", "", `${next.latest.name || "방문자"} `), `“${next.latest.review}”`);
+    toggle.textContent = next.reviews ? `★ 별점·리뷰 ${next.reviews}` : "★ 별점·리뷰";
+    message.textContent = "";
   };
 
   // 서버가 저장했다고 답한 뒤에만 화면을 바꿔요.
@@ -387,7 +469,7 @@ function feedbackBlock(place) {
   }
 
   async function saveScore(score) {
-    if ((await send({ score })) && !panel.hidden) loadReviews();
+    if (await send({ score })) loadReviews();
   }
 
   async function loadReviews() {
@@ -413,7 +495,7 @@ function feedbackBlock(place) {
     input.value = mine?.review || "";
     input.placeholder = "리뷰를 남겨 주세요 (200자까지). 연락처는 적지 마세요.";
     input.setAttribute("aria-label", `${place.name} 리뷰`);
-    const save = element("button", "go", mine ? "리뷰 고치기" : "리뷰 남기기");
+    const save = element("button", "", mine ? "리뷰 고치기" : "리뷰 남기기");
     save.type = "submit";
     form.append(nameInput, input, save);
     form.addEventListener("submit", async (event) => {
@@ -430,7 +512,7 @@ function feedbackBlock(place) {
       }
     });
     if (mine) {
-      const remove = element("button", "go", "내 리뷰 지우기");
+      const remove = element("button", "", "내 리뷰 지우기");
       remove.type = "button";
       remove.addEventListener("click", async () => {
         if (await send({ review: null })) loadReviews();
@@ -450,51 +532,57 @@ function feedbackBlock(place) {
     panel.replaceChildren(form, ...list);
   }
 
-  toggle.addEventListener("click", () => {
-    panel.hidden = !panel.hidden;
-    toggle.setAttribute("aria-expanded", String(!panel.hidden));
-    toggle.textContent = panel.hidden ? `리뷰 ${summary.reviews}개 보기·쓰기` : "리뷰 닫기";
-    if (!panel.hidden) loadReviews();
-  });
+  const open = (visible) => {
+    detail.hidden = !visible;
+    toggle.setAttribute("aria-expanded", String(visible));
+    if (visible) loadReviews();
+  };
+  toggle.addEventListener("click", () => open(detail.hidden));
+  preview.addEventListener("click", () => open(true));
 
   drawStars();
-  block.append(average, stars, toggle, panel, message);
-  feedbackViews.set(place.id, { show, fail: (text) => (average.textContent = text) });
-  return block;
+  feedbackViews.set(place.id, { show, fail: (text) => (rating.textContent = text) });
+  return { rating, preview, toggle, detail };
+}
+
+function card(place) {
+  const item = element("li");
+  item.dataset.id = place.id;
+
+  const title = element("button", "title", place.name);
+  title.type = "button";
+  title.addEventListener("click", () => select(place, false));
+
+  const meta = element("div", "meta");
+  meta.append(element("b", "", `${ICONS[kindOf(place)]} ${detailOf(place)}`), ` · ${length(place.distance)} · ${place.address}`);
+
+  const photos = element("div", "photos");
+  photos.dataset.photos = place.id;
+
+  const { rating, preview, toggle, detail } = feedbackParts(place);
+  const go = element("button", "go", "➤ 길찾기");
+  go.type = "button";
+  go.addEventListener("click", () => openRoute(place));
+  const actions = element("div", "actions");
+  actions.append(toggle, go);
+
+  item.append(title, rating, meta, photos, preview, actions, detail);
+  photoObserver.observe(photos);
+  return item;
 }
 
 function renderList() {
   feedbackViews.clear();
-  $("list").replaceChildren(
-    ...state.places.map((place) => {
-      const item = element("li");
-      item.dataset.id = place.id;
-      const head = element("div", "name");
-      const title = element("button", "", place.name);
-      title.type = "button";
-      title.addEventListener("click", () => select(place, false));
-      head.append(title, element("span", "distance", `${place.distance}m`));
-      const go = element("button", "go", "길찾기");
-      go.type = "button";
-      go.addEventListener("click", () => openRoute(place));
-      const photos = photoBox(place);
-      item.append(head, element("div", "meta", place.category), element("div", "meta", place.address), feedbackBlock(place), go, photos.button, photos.box);
-      return item;
-    })
-  );
-}
-
-async function getJson(url) {
-  const response = await fetch(url);
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "서버에 연결하지 못했어요.");
-  return data;
+  photoObserver.disconnect();
+  $("list").replaceChildren(...state.places.map(card));
 }
 
 async function search() {
   if (!state.position) return;
   const current = ++searchCount;
   state.places = [];
+  state.summaries = {};
+  $("research").hidden = true;
   closeRoute();
   renderList();
   clearMarkers();
@@ -511,12 +599,13 @@ async function search() {
     const data = await getJson(`/api/search?${params}`);
     if (current !== searchCount) return; // 더 새로운 검색이 있으면 버려요.
     state.places = data.places;
+    $("sheet").scrollTop = 0;
     renderList();
     loadSummaries();
     showMap();
     setStatus(
       "listStatus",
-      data.places.length ? `${state.category} ${data.places.length}곳을 가까운 순으로 보여 줘요.` : "이 조건에 맞는 가게가 없어요. 거리를 넓혀 보세요."
+      data.places.length ? `${state.category} ${data.places.length}곳` : "이 조건에 맞는 가게가 없어요. 반경을 넓혀 보세요."
     );
   } catch (error) {
     if (current !== searchCount) return;
@@ -526,6 +615,7 @@ async function search() {
 
 function setPosition(position, message) {
   state.position = position;
+  state.origin = position;
   setStatus("locationStatus", message);
   search();
 }
@@ -548,7 +638,7 @@ function locate() {
     (error) => {
       if (current !== locationCount) return;
       const reason = error.code === error.PERMISSION_DENIED ? "위치 권한이 거부됐어요." : "위치를 확인하지 못했어요.";
-      setStatus("locationStatus", `${reason} 동네 이름을 입력해 주세요.`, true);
+      setStatus("locationStatus", `${reason} 동네 이름을 검색해 주세요.`, true);
     },
     { enableHighAccuracy: true, timeout: 10000 }
   );
@@ -573,24 +663,43 @@ async function findPlace(event) {
   }
 }
 
-function chips(containerId, items, key) {
-  const buttons = items.map(({ label, value }) => {
-    const button = element("button", "", label);
-    button.type = "button";
-    button.setAttribute("aria-pressed", String(state[key] === value));
-    button.addEventListener("click", () => {
-      state[key] = value;
-      buttons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
-      search();
-    });
-    return button;
-  });
-  $(containerId).append(...buttons);
+// 지도를 옮긴 곳에서 다시 찾아요. 길찾기 출발지는 그대로예요.
+function searchHere() {
+  const center = map.getCenter();
+  state.position = { x: center.getLng(), y: center.getLat() };
+  setStatus("locationStatus", "지도 가운데를 기준으로 찾아요.");
+  search();
 }
 
-chips("radius", RADII, "radius");
-chips("category", CATEGORIES.map((name) => ({ label: name, value: name })), "category");
+const categoryButtons = CATEGORIES.map((name) => {
+  const button = element("button", "", `${ICONS[name]} ${name}`);
+  button.type = "button";
+  button.setAttribute("aria-pressed", String(state.category === name));
+  button.addEventListener("click", () => {
+    state.category = name;
+    categoryButtons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+    search();
+  });
+  return button;
+});
+$("category").append(...categoryButtons);
+
+$("radius").append(...RADII.map(({ label, value }) => new Option(label, value, false, value === state.radius)));
+$("radius").addEventListener("change", () => {
+  state.radius = Number($("radius").value);
+  search();
+});
+$("sort").addEventListener("change", () => {
+  state.sort = $("sort").value;
+  applySort();
+});
 $("routeModes").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => showRoute(b.dataset.mode)));
 $("routeClose").addEventListener("click", closeRoute);
 $("locate").addEventListener("click", locate);
+$("research").addEventListener("click", searchHere);
 $("manual").addEventListener("submit", findPlace);
+$("clearPlace").addEventListener("click", () => {
+  $("place").value = "";
+  $("place").focus();
+});
+window.addEventListener("resize", () => map?.relayout());

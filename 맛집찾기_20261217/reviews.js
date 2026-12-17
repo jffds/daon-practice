@@ -23,8 +23,20 @@ async function summaries(db, ids, client) {
     )
     .bind(client, ...ids)
     .all();
-  const places = Object.fromEntries(ids.map((id) => [id, { average: null, count: 0, reviews: 0, mine: null }]));
-  for (const { place_id, ...summary } of results) places[place_id] = summary;
+  const places = Object.fromEntries(ids.map((id) => [id, { average: null, count: 0, reviews: 0, mine: null, latest: null }]));
+  for (const { place_id, ...summary } of results) places[place_id] = { ...summary, latest: null };
+
+  // 카드에 한 줄로 보여 줄 가장 최근 리뷰
+  const { results: latest } = await db
+    .prepare(
+      `SELECT place_id, name, review FROM (
+         SELECT place_id, name, review, ROW_NUMBER() OVER (PARTITION BY place_id ORDER BY updated_at DESC) AS n
+         FROM feedback WHERE review IS NOT NULL AND place_id IN (${marks})
+       ) WHERE n = 1`
+    )
+    .bind(...ids)
+    .all();
+  for (const { place_id, name, review } of latest) places[place_id].latest = { name, review };
   return places;
 }
 
