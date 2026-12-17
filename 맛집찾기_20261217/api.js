@@ -109,6 +109,17 @@ function createApi(env) {
     throw new UserError(404, "그 곳을 찾지 못했어요. 다른 이름으로 입력해 주세요.");
   }
 
+  // 웹 이미지 검색 결과라서 실제 그 가게 사진이 아닐 수 있어요.
+  async function findPhotos(name, address) {
+    const area = address.split(" ").slice(1, 3).filter((word) => /[시군구읍면동]$/.test(word)).join(" ");
+    const params = new URLSearchParams({ query: `${area} ${name}`.trim(), size: 3 });
+    const data = await kakaoGet(`https://dapi.kakao.com/v2/search/image?${params}`);
+    const isWeb = (link) => /^https?:\/\//.test(link || "");
+    return data.documents
+      .filter((doc) => isWeb(doc.thumbnail_url) && isWeb(doc.doc_url))
+      .map((doc) => ({ thumb: doc.thumbnail_url, page: doc.doc_url, site: doc.display_sitename || "원본" }));
+  }
+
   async function handleApi(url) {
     const params = url.searchParams;
     // 지도용 JavaScript 키만 보내요. REST API 키는 절대 보내지 않아요.
@@ -124,6 +135,12 @@ function createApi(env) {
       const routes = await findRoutes(mode, point);
       if (!routes.length) throw new UserError(404, NO_ROUTE);
       return { routes };
+    }
+    if (url.pathname === "/api/photos") {
+      const name = (params.get("name") || "").trim();
+      const address = (params.get("address") || "").trim();
+      if (!name || name.length > 100 || address.length > 200) throw new UserError(400, "사진 검색 조건이 올바르지 않아요.");
+      return { photos: await findPhotos(name, address) };
     }
     if (url.pathname === "/api/geocode") {
       const query = (params.get("query") || "").trim();

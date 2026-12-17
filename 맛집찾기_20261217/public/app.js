@@ -4,7 +4,6 @@ const RADII = [
   { label: "1km", value: 1000 },
   { label: "3km", value: 3000 },
 ];
-const STORAGE_KEY = "matjip-ratings";
 
 const state = { position: null, radius: 1000, category: "전체", places: [] };
 let searchCount = 0;
@@ -216,60 +215,229 @@ function drawRoute(routes, index) {
   if (routeLines.length) map.setBounds(bounds);
 }
 
-// 별점: 가게 번호와 점수만 저장해요.
-function loadRatings() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-  } catch {
-    return {};
-  }
-}
+// 사진: 누를 때만 검색하고, 같은 가게는 다시 검색하지 않아요.
+const photoCache = new Map();
 
-function saveRating(placeId, score) {
-  const ratings = loadRatings();
-  if (score) ratings[placeId] = score;
-  else delete ratings[placeId];
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(ratings));
-    return true;
-  } catch {
-    return false;
-  }
-}
+function photoBox(place) {
+  const button = element("button", "go", "사진 보기");
+  button.type = "button";
+  button.setAttribute("aria-expanded", "false");
+  const box = element("div", "photos");
+  box.hidden = true;
+  let loaded = false;
 
-function starRow(place) {
-  const row = element("div", "stars");
-  const score = loadRatings()[place.id] || 0;
-
-  const rate = (next) => {
-    if (!saveRating(place.id, next)) {
-      setStatus("listStatus", "별점을 저장하지 못했어요. 브라우저 저장소 설정을 확인해 주세요.", true);
-      return;
+  button.addEventListener("click", async () => {
+    box.hidden = !box.hidden;
+    button.textContent = box.hidden ? "사진 보기" : "사진 닫기";
+    button.setAttribute("aria-expanded", String(!box.hidden));
+    if (box.hidden || loaded) return;
+    loaded = true;
+    box.replaceChildren(element("p", "note", "사진을 찾는 중이에요…"));
+    try {
+      if (!photoCache.has(place.id)) {
+        const params = new URLSearchParams({ name: place.name, address: place.address });
+        photoCache.set(place.id, (await getJson(`/api/photos?${params}`)).photos);
+      }
+      showPhotos(box, place, photoCache.get(place.id));
+    } catch (error) {
+      loaded = false; // 다시 누르면 새로 시도해요.
+      box.replaceChildren(element("p", "note", error.message));
     }
-    const fresh = starRow(place);
-    row.replaceWith(fresh);
-    fresh.querySelectorAll("button")[Math.max(next - 1, 0)].focus();
+  });
+  return { button, box };
+}
+
+function showPhotos(box, place, photos) {
+  if (!photos.length) {
+    box.replaceChildren(element("p", "note", "사진 없음"));
+    return;
+  }
+  const links = photos.map((photo, index) => {
+    const link = element("a");
+    link.href = photo.page;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    const image = element("img");
+    image.referrerPolicy = "no-referrer";
+    image.alt = `${place.name} 검색 사진 ${index + 1} (출처: ${photo.site})`;
+    image.addEventListener("error", () => link.remove());
+    image.src = photo.thumb;
+    link.append(image, element("span", "", photo.site));
+    return link;
+  });
+  box.replaceChildren(...links, element("p", "note", "웹 검색 사진이라 실제 가게와 다를 수 있어요."));
+}
+
+// 별점과 리뷰: 서버에 저장해서 여러 사람의 평균을 보여 줘요.
+const CLIENT_KEY = "matjip-client";
+const feedbackViews = new Map();
+let fallbackClient = null;
+
+// 내 별점·리뷰를 알아보는 임의 번호예요.
+function clientId() {
+  try {
+    let id = localStorage.getItem(CLIENT_KEY);
+    if (!id) localStorage.setItem(CLIENT_KEY, (id = crypto.randomUUID()));
+    return id;
+  } catch {
+    return (fallbackClient ??= crypto.randomUUID());
+  }
+}
+
+async function feedbackRequest(url, body) {
+  const options = { headers: { "x-client-id": clientId() } };
+  if (body) {
+    options.method = "PUT";
+    options.headers["content-type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "별점 서버에 연결하지 못했어요.");
+  return data;
+}
+
+async function loadSummaries() {
+  const current = searchCount;
+  const ids = state.places.map((place) => place.id);
+  if (!ids.length) return;
+  try {
+    const { places } = await feedbackRequest(`/api/feedback?ids=${ids.join(",")}`);
+    if (current !== searchCount) return;
+    ids.forEach((id) => feedbackViews.get(id)?.show(places[id]));
+  } catch (error) {
+    if (current !== searchCount) return;
+    ids.forEach((id) => feedbackViews.get(id)?.fail(error.message));
+  }
+}
+
+function feedbackBlock(place) {
+  const block = element("div", "feedback");
+  const average = element("div", "average", "평점을 불러오는 중이에요…");
+  const stars = element("div", "stars");
+  const message = element("p", "note");
+  message.setAttribute("role", "status");
+  const toggle = element("button", "go", "리뷰 보기·쓰기");
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", "false");
+  const panel = element("div", "reviews");
+  panel.hidden = true;
+  let summary = { average: null, count: 0, reviews: 0, mine: null };
+  let busy = false;
+
+  const drawStars = () => {
+    const buttons = [1, 2, 3, 4, 5].map((score) => {
+      const star = element("button", score <= summary.mine ? "on" : "", "★");
+      star.type = "button";
+      star.setAttribute("aria-label", `${place.name} ${score}점`);
+      star.setAttribute("aria-pressed", String(score === summary.mine));
+      star.addEventListener("click", () => saveScore(score));
+      return star;
+    });
+    stars.replaceChildren(element("span", "label", "내 별점"), ...buttons);
+    if (summary.mine) {
+      const clear = element("button", "clear", "지우기");
+      clear.type = "button";
+      clear.addEventListener("click", () => saveScore(null));
+      stars.append(clear);
+    }
   };
 
-  for (let i = 1; i <= 5; i++) {
-    const star = element("button", i <= score ? "on" : "", "★");
-    star.type = "button";
-    star.setAttribute("aria-label", `${place.name} ${i}점`);
-    star.setAttribute("aria-pressed", String(i === score));
-    star.addEventListener("click", () => rate(i));
-    row.append(star);
+  const show = (next) => {
+    summary = next;
+    average.textContent = summary.count ? `★ ${summary.average.toFixed(1)} (${summary.count}명)` : "아직 별점이 없어요";
+    toggle.dataset.count = summary.reviews;
+    if (panel.hidden) toggle.textContent = `리뷰 ${summary.reviews}개 보기·쓰기`;
+    message.textContent = "";
+    drawStars();
+  };
+
+  // 서버가 저장했다고 답한 뒤에만 화면을 바꿔요.
+  async function send(change) {
+    if (busy) return false;
+    busy = true;
+    message.textContent = "저장하는 중이에요…";
+    try {
+      show((await feedbackRequest("/api/feedback", { id: place.id, ...change })).place);
+      return true;
+    } catch (error) {
+      message.textContent = error.message;
+      return false;
+    } finally {
+      busy = false;
+    }
   }
 
-  if (score) {
-    const clear = element("button", "clear", "지우기");
-    clear.type = "button";
-    clear.addEventListener("click", () => rate(0));
-    row.append(clear);
+  async function saveScore(score) {
+    if ((await send({ score })) && !panel.hidden) loadReviews();
   }
-  return row;
+
+  async function loadReviews() {
+    try {
+      const { reviews } = await feedbackRequest(`/api/reviews?id=${place.id}`);
+      drawReviews(reviews);
+    } catch (error) {
+      panel.replaceChildren(element("p", "note", error.message));
+    }
+  }
+
+  function drawReviews(reviews) {
+    const mine = reviews.find((review) => review.mine);
+    const form = element("form");
+    const input = element("textarea");
+    input.maxLength = 200;
+    input.rows = 3;
+    input.value = mine?.review || "";
+    input.placeholder = "리뷰를 남겨 주세요 (200자까지). 이름·연락처는 적지 마세요.";
+    input.setAttribute("aria-label", `${place.name} 리뷰`);
+    const save = element("button", "go", mine ? "리뷰 고치기" : "리뷰 남기기");
+    save.type = "submit";
+    form.append(input, save);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const review = input.value.trim();
+      if (!review) {
+        message.textContent = "리뷰 내용을 적어 주세요.";
+        return;
+      }
+      if (await send({ review })) loadReviews();
+    });
+    if (mine) {
+      const remove = element("button", "go", "내 리뷰 지우기");
+      remove.type = "button";
+      remove.addEventListener("click", async () => {
+        if (await send({ review: null })) loadReviews();
+      });
+      form.append(remove);
+    }
+
+    const list = reviews.map((review) => {
+      const entry = element("div", "review");
+      const when = new Date(review.updatedAt).toLocaleDateString("ko-KR");
+      const who = review.mine ? "내 리뷰" : "방문자";
+      const score = review.score ? ` · ★${review.score}` : "";
+      entry.append(element("div", "note", `${who}${score} · ${when}`), element("p", "", review.review));
+      return entry;
+    });
+    if (!list.length) list.push(element("p", "note", "아직 리뷰가 없어요."));
+    panel.replaceChildren(form, ...list);
+  }
+
+  toggle.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    toggle.textContent = panel.hidden ? `리뷰 ${summary.reviews}개 보기·쓰기` : "리뷰 닫기";
+    if (!panel.hidden) loadReviews();
+  });
+
+  drawStars();
+  block.append(average, stars, toggle, panel, message);
+  feedbackViews.set(place.id, { show, fail: (text) => (average.textContent = text) });
+  return block;
 }
 
 function renderList() {
+  feedbackViews.clear();
   $("list").replaceChildren(
     ...state.places.map((place) => {
       const item = element("li");
@@ -282,7 +450,8 @@ function renderList() {
       const go = element("button", "go", "길찾기");
       go.type = "button";
       go.addEventListener("click", () => openRoute(place));
-      item.append(head, element("div", "meta", place.category), element("div", "meta", place.address), starRow(place), go);
+      const photos = photoBox(place);
+      item.append(head, element("div", "meta", place.category), element("div", "meta", place.address), feedbackBlock(place), go, photos.button, photos.box);
       return item;
     })
   );
@@ -316,6 +485,7 @@ async function search() {
     if (current !== searchCount) return; // 더 새로운 검색이 있으면 버려요.
     state.places = data.places;
     renderList();
+    loadSummaries();
     showMap();
     setStatus(
       "listStatus",

@@ -3,6 +3,8 @@
   "main": "worker.js",
   "compatibility_date": "2026-09-01",
   "assets": { "directory": "./public", "binding": "ASSETS" },
+  // 별점·리뷰 데이터베이스.
+  "d1_databases": [{ "binding": "DB", "database_name": "matjip-reviews", "database_id": "7db503ed-071d-4bd9-a5d9-069954791522" }],
   // IP마다 1분에 60번까지
   "ratelimits": [{ "name": "LIMITER", "namespace_id": "5178", "simple": { "limit": 60, "period": 60 } }]
 }
