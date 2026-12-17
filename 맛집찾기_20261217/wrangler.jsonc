@@ -1,0 +1,8 @@
+{
+  "name": "matjip-finder",
+  "main": "worker.js",
+  "compatibility_date": "2026-09-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  // IP마다 1분에 60번까지
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "5178", "simple": { "limit": 60, "period": 60 } }]
+}
