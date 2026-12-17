@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>주변 맛집 찾기</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>주변 맛집 찾기</h1>
+    <p class="sub">내 위치 주변의 가게를 찾고 나만의 별점을 남겨요.</p>
+
+    <section class="card">
+      <h2>1. 내 위치</h2>
+      <button id="locate" type="button" class="primary">📍 내 위치 찾기</button>
+      <form id="manual">
+        <label for="place">또는 동네 이름·주소</label>
+        <div class="row">
+          <input id="place" type="text" placeholder="예: 역 이름, 동 이름" autocomplete="off">
+          <button type="submit">이 곳으로</button>
+        </div>
+      </form>
+      <p id="locationStatus" class="status" role="status">아직 위치를 정하지 않았어요.</p>
+      <p class="note">위치는 검색과 지도 표시를 위해 카카오에 보내고, 앱에는 저장하지 않아요.</p>
+    </section>
+
+    <section class="card">
+      <h2>2. 거리와 종류</h2>
+      <div id="radius" class="chips" role="group" aria-label="거리"></div>
+      <div id="category" class="chips" role="group" aria-label="음식 종류"></div>
+    </section>
+
+    <section>
+      <p id="listStatus" class="status" role="status">위치를 정하면 가게가 여기에 나와요.</p>
+      <div id="route" class="card" hidden>
+        <div class="name">
+          <h2 id="routeTitle"></h2>
+          <button id="routeClose" type="button">닫기</button>
+        </div>
+        <div id="routeModes" class="chips" role="group" aria-label="이동 방법">
+          <button type="button" data-mode="walk">도보</button>
+          <button type="button" data-mode="publictraffic">대중교통</button>
+          <button type="button" data-mode="bicycle">자전거</button>
+          <a id="routeCar" target="_blank" rel="noopener noreferrer">자동차 (카카오맵) ↗</a>
+        </div>
+        <p id="routeStatus" class="status" role="status"></p>
+        <div id="routeOptions" class="chips" role="group" aria-label="대중교통 경로"></div>
+        <ol id="routeSteps"></ol>
+      </div>
+      <p id="mapStatus" class="note" role="status"></p>
+      <div id="map" aria-label="맛집 지도" hidden></div>
+      <ul id="list"></ul>
+      <p class="note">가게 정보: 카카오 로컬 API (한 조건에 최대 45곳). 별점은 이 브라우저에만 저장돼요.</p>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #fff8f1;
+  color: #2b211c;
+  font-family: "Pretendard", "Malgun Gothic", system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+main { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { margin: 0; color: #c2410c; }
+h2 { margin: 0 0 12px; font-size: 1rem; }
+.sub { margin: 4px 0 20px; color: #6b5b52; }
+
+.card {
+  background: #fff;
+  border: 1px solid #f1dfd0;
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+button, input { font: inherit; }
+
+button {
+  cursor: pointer;
+  border: 1px solid #e5cbb6;
+  background: #fff;
+  color: inherit;
+  border-radius: 999px;
+  padding: 8px 16px;
+}
+button:focus-visible, input:focus-visible { outline: 3px solid #fb923c; outline-offset: 2px; }
+button.primary { background: #c2410c; border-color: #c2410c; color: #fff; width: 100%; }
+
+form { margin-top: 12px; }
+label { font-size: 0.9rem; color: #6b5b52; }
+.row { display: flex; gap: 8px; margin-top: 4px; }
+.row input { flex: 1; min-width: 0; border: 1px solid #e5cbb6; border-radius: 999px; padding: 8px 16px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips + .chips { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #f1dfd0; }
+.chips button[aria-pressed="true"] { background: #c2410c; border-color: #c2410c; color: #fff; }
+
+.status { margin: 12px 0; font-weight: 600; }
+.status.error { color: #b91c1c; }
+.note { font-size: 0.8rem; color: #8a776c; margin: 8px 0 0; }
+
+#routeSteps li { background: none; border: 0; border-radius: 0; padding: 2px 0; margin: 0; }
+ul { list-style: none; padding: 0; margin: 0; }
+li {
+  background: #fff;
+  border: 1px solid #f1dfd0;
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+}
+.name { display: flex; justify-content: space-between; gap: 12px; }
+.name strong { font-size: 1.05rem; }
+.distance { white-space: nowrap; color: #c2410c; font-weight: 600; }
+.meta { font-size: 0.875rem; color: #6b5b52; }
+
+.stars { display: flex; align-items: center; margin-top: 8px; }
+.stars button { border: 0; background: none; padding: 2px 3px; font-size: 1.5rem; color: #d6c4b6; border-radius: 4px; }
+.stars button.on { color: #f59e0b; }
+.stars .clear { font-size: 0.8rem; color: #8a776c; margin-left: 8px; text-decoration: underline; }
+
+#map { height: 320px; border: 1px solid #f1dfd0; border-radius: 14px; margin-bottom: 12px; }
+#mapStatus { margin-bottom: 8px; }
+#mapStatus:empty { display: none; }
+.name button { border: 0; background: none; padding: 0; border-radius: 4px; font-weight: 700; font-size: 1.05rem; text-align: left; }
+li.selected { border-color: #c2410c; box-shadow: 0 0 0 2px #c2410c; }
+.pin-label { padding: 6px 10px; font-size: 0.85rem; white-space: nowrap; }
+
+.go { margin-top: 8px; font-size: 0.875rem; padding: 4px 14px; }
+#route h2 { margin: 0; align-self: center; }
+#route .name { margin-bottom: 12px; }
+#routeModes a { border: 1px solid #e5cbb6; border-radius: 999px; padding: 8px 16px; color: inherit; text-decoration: none; }
+#routeOptions + ol { margin: 12px 0 0; padding-left: 20px; font-size: 0.9rem; max-height: 220px; overflow-y: auto; }
+#routeOptions button { font-size: 0.875rem; }
+#routeOptions:empty { display: none; }
