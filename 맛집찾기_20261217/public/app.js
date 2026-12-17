@@ -270,8 +270,26 @@ function showPhotos(box, place, photos) {
 
 // 별점과 리뷰: 서버에 저장해서 여러 사람의 평균을 보여 줘요.
 const CLIENT_KEY = "matjip-client";
+const NAME_KEY = "matjip-name";
 const feedbackViews = new Map();
 let fallbackClient = null;
+
+// 마지막에 적은 이름을 기억해요.
+function savedName() {
+  try {
+    return localStorage.getItem(NAME_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberName(name) {
+  try {
+    localStorage.setItem(NAME_KEY, name);
+  } catch {
+    // 기억하지 못해도 리뷰 저장은 계속해요.
+  }
+}
 
 // 내 별점·리뷰를 알아보는 임의 번호예요.
 function clientId() {
@@ -384,15 +402,20 @@ function feedbackBlock(place) {
   function drawReviews(reviews) {
     const mine = reviews.find((review) => review.mine);
     const form = element("form");
+    const nameInput = element("input");
+    nameInput.maxLength = 20;
+    nameInput.value = mine ? mine.name || "" : savedName();
+    nameInput.placeholder = "이름 (선택, 실명 말고 별명을 권해요)";
+    nameInput.setAttribute("aria-label", `${place.name} 리뷰에 남길 이름`);
     const input = element("textarea");
     input.maxLength = 200;
     input.rows = 3;
     input.value = mine?.review || "";
-    input.placeholder = "리뷰를 남겨 주세요 (200자까지). 이름·연락처는 적지 마세요.";
+    input.placeholder = "리뷰를 남겨 주세요 (200자까지). 연락처는 적지 마세요.";
     input.setAttribute("aria-label", `${place.name} 리뷰`);
     const save = element("button", "go", mine ? "리뷰 고치기" : "리뷰 남기기");
     save.type = "submit";
-    form.append(input, save);
+    form.append(nameInput, input, save);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const review = input.value.trim();
@@ -400,7 +423,11 @@ function feedbackBlock(place) {
         message.textContent = "리뷰 내용을 적어 주세요.";
         return;
       }
-      if (await send({ review })) loadReviews();
+      const name = nameInput.value.trim();
+      if (await send({ review, name })) {
+        rememberName(name);
+        loadReviews();
+      }
     });
     if (mine) {
       const remove = element("button", "go", "내 리뷰 지우기");
@@ -414,7 +441,7 @@ function feedbackBlock(place) {
     const list = reviews.map((review) => {
       const entry = element("div", "review");
       const when = new Date(review.updatedAt).toLocaleDateString("ko-KR");
-      const who = review.mine ? "내 리뷰" : "방문자";
+      const who = (review.name || "방문자") + (review.mine ? " (나)" : "");
       const score = review.score ? ` · ★${review.score}` : "";
       entry.append(element("div", "note", `${who}${score} · ${when}`), element("p", "", review.review));
       return entry;

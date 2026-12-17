@@ -32,7 +32,7 @@ async function reviewList(db, id, client) {
   // 내 리뷰를 먼저, 나머지는 최신순으로 보여 줘요.
   const { results } = await db
     .prepare(
-      `SELECT review, score, updated_at AS updatedAt, client = ? AS mine
+      `SELECT review, name, score, updated_at AS updatedAt, client = ? AS mine
        FROM feedback WHERE place_id = ? AND review IS NOT NULL
        ORDER BY mine DESC, updated_at DESC LIMIT 30`
     )
@@ -42,19 +42,20 @@ async function reviewList(db, id, client) {
 }
 
 // score나 review가 없으면 그대로 두고, null이면 지워요.
-async function save(db, id, client, { score, review }) {
+async function save(db, id, client, { score, review, name }) {
   const hasScore = score !== undefined;
   const hasReview = review !== undefined;
   await db.batch([
     db
       .prepare(
-        `INSERT INTO feedback (place_id, client, score, review, updated_at) VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO feedback (place_id, client, score, review, updated_at, name) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (place_id, client) DO UPDATE SET
            score = CASE WHEN ? THEN excluded.score ELSE score END,
            review = CASE WHEN ? THEN excluded.review ELSE review END,
+           name = CASE WHEN ? THEN excluded.name ELSE name END,
            updated_at = excluded.updated_at`
       )
-      .bind(id, client, score ?? null, review ?? null, new Date().toISOString(), hasScore ? 1 : 0, hasReview ? 1 : 0),
+      .bind(id, client, score ?? null, review ?? null, new Date().toISOString(), name ?? null, hasScore ? 1 : 0, hasReview ? 1 : 0, hasReview ? 1 : 0),
     db.prepare("DELETE FROM feedback WHERE place_id = ? AND client = ? AND score IS NULL AND review IS NULL").bind(id, client),
   ]);
 }
@@ -90,8 +91,15 @@ export async function handleFeedback(request, db) {
       review = review.trim() || null;
       if (review && review.length > 200) return fail("리뷰는 200자까지 쓸 수 있어요.");
     }
+    // 이름은 리뷰와 함께만 저장하고, 리뷰를 지우면 같이 지워요.
+    let name = null;
+    if (review && body.name !== undefined && body.name !== null) {
+      if (typeof body.name !== "string") return fail("이름이 올바르지 않아요.");
+      name = body.name.trim() || null;
+      if (name && name.length > 20) return fail("이름은 20자까지 쓸 수 있어요.");
+    }
     if (score === undefined && review === undefined) return fail("저장할 내용이 없어요.");
-    await save(db, id, client, { score, review });
+    await save(db, id, client, { score, review, name });
     return json({ place: (await summaries(db, [id], client))[id] });
   }
 
