@@ -1,7 +1,7 @@
 // 인터넷이 될 때는 항상 새 파일을 받고, 안 될 때만 저장해 둔 화면을 보여 줘요.
-const CACHE = 'campus-life-v1';
-const FILES = ['./', 'style.css', 'app.js', 'money.js', 'people.js', 'study.js', 'alerts.js', 'sync.js',
-  'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'campus-life-v2';
+const FILES = ['./', 'style.css', 'ui.js', 'app.js', 'money.js', 'people.js', 'study.js', 'alerts.js', 'sync.js',
+  'manifest.webmanifest', 'icon-navy-192.png', 'icon-navy-512.png', 'fonts/PretendardVariable.woff2'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
@@ -18,5 +18,6 @@ self.addEventListener('fetch', (event) => {
       }
       return response;
     })
-    .catch(() => caches.match(event.request).then((hit) => hit || Response.error())));
+    // 예전 버전 저장분이 섞이지 않게 지금 버전의 저장분만 써요.
+    .catch(() => caches.open(CACHE).then((cache) => cache.match(event.request)).then((hit) => hit || Response.error())));
 });

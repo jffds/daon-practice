@@ -2,28 +2,31 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>대학생활</title>
-  <link rel="icon" href="icon-192.png">
-  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" href="icon-navy-192.png">
+  <link rel="apple-touch-icon" href="icon-navy-192.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#2f4fd1">
+  <meta name="theme-color" content="#15172E">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header><h1 id="page-title">홈</h1><p id="today-label"></p></header>
+  <header>
+    <button type="button" id="back" aria-label="더보기로 돌아가기" hidden></button>
+    <div><h1 id="page-title">홈</h1><p id="today-label"></p></div>
+  </header>
   <main id="view" aria-live="polite"></main>
-  <nav>
-    <button type="button" data-tab="home">홈</button>
-    <button type="button" data-tab="timetable">시간표</button>
-    <button type="button" data-tab="tasks">과제</button>
-    <button type="button" data-tab="study">학업</button>
-    <button type="button" data-tab="money">용돈</button>
-    <button type="button" data-tab="people">사람</button>
-    <button type="button" data-tab="me">내 정보</button>
+  <nav aria-label="주 메뉴">
+    <span id="nav-glow" aria-hidden="true"></span>
+    <button type="button" data-tab="home" data-icon="home">홈</button>
+    <button type="button" data-tab="timetable" data-icon="calendar">시간표</button>
+    <button type="button" data-tab="tasks" data-icon="check">과제<span class="dot" hidden></span></button>
+    <button type="button" data-tab="money" data-icon="wallet">용돈</button>
+    <button type="button" data-tab="more" data-icon="more">더보기<span class="dot" hidden></span></button>
   </nav>
   <dialog id="dialog"></dialog>
   <div id="toast" role="status"></div>
+  <script src="ui.js"></script>
   <script src="money.js"></script>
   <script src="people.js"></script>
   <script src="study.js"></script>

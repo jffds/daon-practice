@@ -12,3 +12,8 @@
 !manifest.webmanifest
 !icon-192.png
 !icon-512.png
+!icon-navy-192.png
+!icon-navy-512.png
+!ui.js
+!fonts/
+!fonts/PretendardVariable.woff2

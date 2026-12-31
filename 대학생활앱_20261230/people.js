@@ -83,25 +83,35 @@ async function viewPeople() {
       && `${p.name} ${p.phone} ${p.email} ${p.memo}`.toLowerCase().includes(search.toLowerCase()));
     list.replaceChildren(...(shown.length ? shown.map((p) => {
       const left = p.birthday ? birthdayLeft(p.birthday) : null;
-      return el('div', { className: 'item' },
-        el('div', { className: 'grow' }, el('strong', {}, p.name),
-          el('p', { className: 'sub' }, [p.group, p.phone, p.email, p.birthday && `생일 ${p.birthday.slice(5)}`].filter(Boolean).join(' · ')),
+      return el('div', { className: 'item contact' },
+        avatar(p.name),
+        el('div', { className: 'grow' }, el('strong', {}, p.name), el('span', { className: 'tag' }, p.group),
+          el('p', { className: 'sub' }, [p.phone, p.email, p.birthday && `생일 ${p.birthday.slice(5)}`].filter(Boolean).join(' · ')),
           p.memo ? el('p', { className: 'sub' }, p.memo) : null),
-        left !== null && left <= 30 ? el('span', { className: 'badge' }, left ? `생일 D-${left}` : '오늘 생일') : null,
-        button('열기', () => editPerson(p)));
+        el('div', { className: 'side' },
+          left !== null && left <= 30 ? el('span', { className: 'badge' }, left ? `생일 D-${left}` : '오늘 생일') : null,
+          button('열기', () => editPerson(p), 'small')));
     }) : [empty('해당하는 사람이 없어요.')]));
   };
-  const filter = field('분류', 'filter', groupFilter, { options: ['전체', ...GROUPS] });
-  filter.addEventListener('change', (e) => { groupFilter = e.target.value; draw(); });
-  const finder = field('검색', 'search', search, { type: 'search' });
+  const chips = el('div', { className: 'chips' }, ['전체', ...GROUPS].map((name) => el('button', {
+    type: 'button',
+    'aria-pressed': String(name === groupFilter),
+    onclick: () => {
+      groupFilter = name;
+      [...chips.children].forEach((c) => c.setAttribute('aria-pressed', String(c.textContent === name)));
+      draw();
+    },
+  }, name)));
+  const finder = field('검색', 'search', search, { type: 'search', placeholder: '이름, 전화번호, 메모' });
   finder.addEventListener('input', (e) => { search = e.target.value; draw(); });
   draw();
 
   return [
-    button('+ 약속 추가', () => editMeeting(), 'primary wide'),
-    card('다가오는 약속', upcoming.length ? upcoming.map((m) => meetingRow(m, classes, meetings)) : empty('예정된 약속이 없어요.')),
+    upcoming.length ? button('+ 약속 추가', () => editMeeting(), 'primary wide') : null,
+    upcoming.length ? card('다가오는 약속', upcoming.map((m) => meetingRow(m, classes, meetings)))
+      : emptyState('clock', '예정된 약속이 없어요', '약속을 넣으면 수업 시간과 겹치는지 알려 드려요.', '+ 약속 추가', () => editMeeting()),
     past.length ? card('', el('details', {}, el('summary', {}, `지난 약속 ${past.length}건`), past.map((m) => meetingRow(m, classes, meetings)))) : null,
-    button('+ 사람 추가', () => editPerson(), 'wide'),
-    card('연락처', filter, finder, list),
+    people.length ? card('연락처', button('+ 사람 추가', () => editPerson(), 'soft wide'), chips, finder, list)
+      : emptyState('users', '아직 등록한 친구가 없어요', '친구·선배·교수님 연락처를 모아 두세요.', '+ 사람 추가', () => editPerson()),
   ].filter(Boolean);
 }

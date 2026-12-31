@@ -9,8 +9,8 @@ const KINDS = ['전공', '교양', '기타'];
 
 const dday = (date) => {
   const left = daysLeft(date);
-  return el('span', { className: left >= 0 && left <= 7 ? 'badge hot' : 'badge' },
-    left < 0 ? '지남' : left === 0 ? 'D-DAY' : `D-${left}`);
+  const tone = left < 0 || left > 7 ? 'badge plain' : left <= URGENT_DAYS ? 'badge hot' : 'badge';
+  return el('span', { className: tone }, left < 0 ? '지남' : left === 0 ? 'D-DAY' : `D-${left}`);
 };
 
 // 시간표의 과목 이름을 골라 쓸 수 있는 입력칸
@@ -50,8 +50,9 @@ async function sectionExams() {
   const upcoming = exams.filter((e) => e.date >= today());
   const past = exams.filter((e) => e.date < today()).reverse();
   return [
-    button('+ 시험 추가', () => editExam(), 'primary wide'),
-    card('다가오는 시험', upcoming.length ? upcoming.map(examRow) : empty('등록한 시험이 없어요.')),
+    upcoming.length ? button('+ 시험 추가', () => editExam(), 'primary wide') : null,
+    upcoming.length ? el('section', { className: 'card full' }, el('h2', {}, '다가오는 시험'), upcoming.map(examRow))
+      : emptyState('book', '예정된 시험이 없어요', '시험 날짜를 넣으면 D-day로 알려 드려요.', '+ 시험 추가', () => editExam()),
     past.length ? card('', el('details', {}, el('summary', {}, `지난 시험 ${past.length}건`), past.map(examRow))) : null,
   ];
 }
@@ -73,14 +74,18 @@ async function sectionAttendance() {
   const records = (await all('absences')).sort((a, b) => b.date.localeCompare(a.date));
   const subjects = [...new Set([...(await all('classes')).map((c) => c.name), ...records.map((r) => r.subject)])];
   const count = (subject, type) => records.filter((r) => r.subject === subject && r.type === type).length;
+  if (!subjects.length) {
+    return [emptyState('calendar', '출결 기록이 없어요', '시간표에 수업을 넣거나 결석·지각을 바로 기록해 보세요.', '+ 결석·지각 기록', () => editAbsence())];
+  }
   return [
     button('+ 결석·지각 기록', () => editAbsence(), 'primary wide'),
-    card('과목별 횟수', subjects.length
-      ? subjects.map((s) => row(s, `지각 ${count(s, '지각')}회`,
-        el('span', { className: count(s, '결석') ? 'badge hot' : 'badge' }, `결석 ${count(s, '결석')}회`)))
-      : empty('시간표에 수업을 넣으면 여기에 보여요.'),
-    empty('결석 허용 횟수는 수업마다 달라요. 강의계획서를 확인하세요.')),
-    card('기록', records.length
+    el('section', { className: 'card full' }, el('h2', {}, '과목별 횟수'),
+      el('div', { className: 'tiles' }, subjects.map((s) => el('div', { className: 'tile' },
+        el('strong', {}, s),
+        el('span', { className: count(s, '결석') ? 'count alert' : 'count' }, `결석 ${count(s, '결석')}회`),
+        el('span', { className: 'sub' }, `지각 ${count(s, '지각')}회`)))),
+      empty('결석 허용 횟수는 수업마다 달라요. 강의계획서를 확인하세요.')),
+    el('section', { className: 'card full' }, el('h2', {}, '기록'), records.length
       ? records.map((r) => row(r.subject, [r.date, r.type, r.memo].filter(Boolean).join(' · '), null, () => editAbsence(r)))
       : empty('기록이 없어요.')),
   ];
@@ -113,34 +118,33 @@ async function sectionGrades() {
   const rows = (await all('grades')).sort((a, b) => b.term.localeCompare(a.term) || a.subject.localeCompare(b.subject, 'ko'));
   const goal = (await all('settings')).find((s) => s.id === 'graduation') || { total: 0, major: 0, liberal: 0, scale: '4.5' };
   const table = goal.scale === '4.3' ? POINTS43 : POINTS;
-  const progress = (label, have, need) => el('div', {},
-    el('div', { className: 'row between' }, el('span', {}, label),
-      el('span', {}, need ? `${have} / ${need}학점 (${Math.max(need - have, 0)} 남음)` : `${have}학점 (기준 미입력)`)),
-    need ? el('progress', { max: need, value: Math.min(have, need), 'aria-label': label }) : null);
+  const ring = (label, have, need) => donut(have, need, percent(Math.min(have, need), need), label,
+    need ? `${have} / ${need}학점` : `${have}학점 · 기준 미입력`);
   const terms = [...new Set(rows.map((r) => r.term))];
+  const editGoal = () => openForm('졸업 기준', [
+    field('전체 졸업 학점', 'total', goal.total || '', { type: 'number', min: 0 }),
+    field('전공 학점', 'major', goal.major || '', { type: 'number', min: 0 }),
+    field('교양 학점', 'liberal', goal.liberal || '', { type: 'number', min: 0 }),
+    field('평점 만점', 'scale', goal.scale, { options: ['4.5', '4.3'] }),
+  ], (data) => put('settings', {
+    id: 'graduation', total: Number(data.total) || 0, major: Number(data.major) || 0,
+    liberal: Number(data.liberal) || 0, scale: data.scale,
+  }));
   return [
-    button('+ 성적 추가', () => editGrade(), 'primary wide'),
-    card('평점', el('p', { className: 'big' }, `${gpa(rows, table)} / ${goal.scale}`),
-      terms.map((t) => row(t, `${earned(rows.filter((r) => r.term === t))}학점 이수`,
-        el('span', { className: 'badge' }, gpa(rows.filter((r) => r.term === t), table))))),
-    card('졸업요건 (학점)',
-      progress('전체', earned(rows), goal.total),
-      progress('전공', earned(rows.filter((r) => r.kind === '전공')), goal.major),
-      progress('교양', earned(rows.filter((r) => r.kind === '교양')), goal.liberal),
-      el('p', {}, button('기준 학점·만점 설정', () => openForm('졸업 기준', [
-        field('전체 졸업 학점', 'total', goal.total || '', { type: 'number', min: 0 }),
-        field('전공 학점', 'major', goal.major || '', { type: 'number', min: 0 }),
-        field('교양 학점', 'liberal', goal.liberal || '', { type: 'number', min: 0 }),
-        field('평점 만점', 'scale', goal.scale, { options: ['4.5', '4.3'] }),
-      ], (data) => put('settings', {
-        id: 'graduation', total: Number(data.total) || 0, major: Number(data.major) || 0,
-        liberal: Number(data.liberal) || 0, scale: data.scale,
-      })))),
-      empty('참고용이에요. 재수강·평점 계산과 졸업요건은 학교 기준을 꼭 확인하세요.')),
-    card('과목', rows.length
-      ? rows.map((r) => row(r.subject, `${r.term} · ${r.credits}학점 · ${r.kind}`,
-        el('span', { className: 'badge' }, r.grade), () => editGrade(r)))
-      : empty('성적을 추가해 주세요.')),
+    summaryCard(
+      el('div', { className: 'stats' }, stat(`평점 / ${goal.scale}`, gpa(rows, table)), stat('이수 학점', String(earned(rows))), stat('과목', `${rows.length}개`)),
+      el('div', { className: 'rings' },
+        ring('전체', earned(rows), goal.total),
+        ring('전공', earned(rows.filter((r) => r.kind === '전공')), goal.major),
+        ring('교양', earned(rows.filter((r) => r.kind === '교양')), goal.liberal)),
+      button('기준 학점·만점 설정', editGoal, 'ghost'),
+      el('p', { className: 'note' }, '참고용이에요. 재수강·평점 계산과 졸업요건은 학교 기준을 꼭 확인하세요.')),
+    rows.length ? button('+ 성적 추가', () => editGrade(), 'primary wide') : null,
+    rows.length ? card('학기별', terms.map((t) => row(t, `${earned(rows.filter((r) => r.term === t))}학점 이수`,
+      el('span', { className: 'badge' }, gpa(rows.filter((r) => r.term === t), table))))) : null,
+    rows.length ? card('과목', rows.map((r) => row(r.subject, `${r.term} · ${r.credits}학점 · ${r.kind}`,
+      el('span', { className: 'badge' }, r.grade), () => editGrade(r))))
+      : emptyState('book', '아직 입력한 성적이 없어요', '성적을 넣으면 평점과 이수 학점을 계산해 드려요.', '+ 성적 추가', () => editGrade()),
   ];
 }
 
@@ -160,12 +164,15 @@ async function editTeam(item = {}) {
 
 async function sectionTeams() {
   const teams = (await all('teams')).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
+  if (!teams.length) {
+    return [emptyState('users', '등록한 팀플이 없어요', '팀원, 역할, 마감일을 한곳에 정리해 보세요.', '+ 팀플 추가', () => editTeam())];
+  }
   return [
     button('+ 팀플 추가', () => editTeam(), 'primary wide'),
-    ...(teams.length ? teams.map((t) => card(t.name,
+    ...teams.map((t) => card(t.name,
       row([t.subject, t.due && `마감 ${t.due}`].filter(Boolean).join(' · '), '', t.due ? dday(t.due) : null, () => editTeam(t)),
       t.members ? el('p', { className: 'pre' }, t.members) : null,
-      t.memo ? el('p', { className: 'sub pre' }, t.memo) : null)) : [empty('등록한 팀플이 없어요.')]),
+      t.memo ? el('p', { className: 'sub pre' }, t.memo) : null)),
   ];
 }
 
@@ -227,9 +234,10 @@ function lectureCard(lecture) {
 async function sectionLectures() {
   const lectures = (await all('lectures')).sort((a, b) => b.date.localeCompare(a.date));
   return [
-    card('', empty('녹음 파일을 직접 글로 바꾸지는 못해요. 휴대폰이나 받아쓰기 앱에서 만든 글을 붙여넣으면 과제·시험 언급과 자주 나온 단어를 찾아요. AI 요약이 아니라 단어 찾기라서 원문도 꼭 확인하세요. 녹음은 교수님 허락을 받고 하세요.')),
-    button('+ 수업 기록 추가', () => editLecture(), 'primary wide'),
-    ...(lectures.length ? lectures.map(lectureCard) : [empty('수업 기록이 없어요.')]),
+    el('section', { className: 'card full notice' }, empty('녹음 파일을 직접 글로 바꾸지는 못해요. 휴대폰이나 받아쓰기 앱에서 만든 글을 붙여넣으면 과제·시험 언급과 자주 나온 단어를 찾아요. AI 요약이 아니라 단어 찾기라서 원문도 꼭 확인하세요. 녹음은 교수님 허락을 받고 하세요.')),
+    lectures.length ? button('+ 수업 기록 추가', () => editLecture(), 'primary wide') : null,
+    ...(lectures.length ? lectures.map(lectureCard)
+      : [emptyState('mic', '수업 기록이 없어요', '받아쓴 글을 붙여넣어 보세요.', '+ 수업 기록 추가', () => editLecture())]),
   ];
 }
 
@@ -237,8 +245,12 @@ const SECTION_VIEWS = { 시험: sectionExams, 출결: sectionAttendance, 학점:
 async function viewStudy() {
   const body = await SECTION_VIEWS[section]();
   return [
-    el('div', { className: 'row between' }, SECTIONS.map((name) =>
-      button(name, () => { section = name; render().catch(fail); }, name === section ? 'primary' : ''))),
+    el('div', { className: 'segmented' }, SECTIONS.map((name) => el('button', {
+      type: 'button',
+      className: name === section ? 'on' : '',
+      'aria-pressed': String(name === section),
+      onclick: () => { section = name; render().catch(fail); },
+    }, name))),
     ...body,
   ].filter(Boolean);
 }

@@ -227,6 +227,30 @@ async function importCSV(file) {
   });
 }
 
+// 저장된 내역으로 최근 6개월 수입·지출 막대를 그려요. 막대를 누르면 그 달로 이동해요.
+async function trendCard(month) {
+  const rows = await all('money');
+  const data = Array.from({ length: 6 }, (_, i) => addMonth(month, i - 5)).map((m) => {
+    const sum = (type) => rows.filter((r) => r.type === type && r.date.startsWith(m)).reduce((total, r) => total + r.amount, 0);
+    return { month: m, income: sum('수입'), expense: sum('지출') };
+  });
+  const max = Math.max(...data.flatMap((d) => [d.income, d.expense]));
+  if (!max) return null;
+  const bar = (value, kind) => el('span', { className: `bar ${kind}`, style: `height:${(value / max) * 100}%` });
+  return card('최근 6개월 수입·지출',
+    el('div', { className: 'legend' }, el('span', { className: 'in' }, '수입'), el('span', { className: 'out' }, '지출')),
+    el('div', { className: 'bars' }, data.map((d) => {
+      const text = `${d.month} 수입 ${won(d.income)}, 지출 ${won(d.expense)}`;
+      return el('button', {
+        type: 'button', className: d.month === month ? 'month on' : 'month', title: text, 'aria-label': text,
+        onclick: () => { shownMonth = d.month; render().catch(fail); },
+      }, el('span', { className: 'pair' }, bar(d.income, 'in'), bar(d.expense, 'out')), el('span', {}, `${Number(d.month.slice(5))}월`));
+    })),
+    el('details', {}, el('summary', {}, '표로 보기'), el('table', {},
+      el('tr', {}, el('th', {}, '월'), el('th', {}, '수입'), el('th', {}, '지출')),
+      data.map((d) => el('tr', {}, el('td', {}, d.month), el('td', {}, won(d.income)), el('td', {}, won(d.expense)))))));
+}
+
 async function viewMoney() {
   const month = shownMonth || thisMonth();
   const summary = await monthSummary(month);
@@ -244,27 +268,33 @@ async function viewMoney() {
     },
   });
   return [
-    el('div', { className: 'row between' }, button('◀ 이전 달', () => move(-1)), el('strong', {}, month), button('다음 달 ▶', () => move(1))),
-    card('', remainBlock(summary),
-      el('p', { className: 'sub' }, `수입 ${won(summary.income)} · 지출 ${won(summary.expense)} · 예산 ${summary.budget ? won(summary.budget) : '미설정'}`),
-      el('p', {}, button('월 예산 설정', () => editBudget(summary.budget)))),
-    button('+ 수입·지출 입력', () => editMoney(), 'primary wide'),
-    card('카테고리별 지출', Object.keys(byCategory).length
-      ? Object.entries(byCategory).sort((a, b) => b[1] - a[1]).map(([name, amount]) => el('div', {},
-        el('div', { className: 'row between' }, el('span', {}, name), el('span', {}, won(amount))),
-        el('progress', { max: summary.expense, value: amount, 'aria-label': `${name} 비율` })))
-      : empty('이 달의 지출이 없어요.')),
-    card('내역', summary.rows.length ? summary.rows.map((r) => el('div', { className: 'item' },
+    el('div', { className: 'monthbar' }, button('◀ 이전 달', () => move(-1), 'small'), el('strong', {}, month), button('다음 달 ▶', () => move(1), 'small')),
+    summaryCard(
+      donut(summary.expense, summary.budget, percent(summary.expense, summary.budget), '예산 사용',
+        summary.budget ? '' : '예산 미설정', summary.budget > 0 && summary.expense > summary.budget),
+      el('div', { className: 'remain' }, remainBlock(summary)),
+      el('div', { className: 'stats lines' }, stat('수입', won(summary.income)), stat('지출', won(summary.expense)), stat('예산', summary.budget ? won(summary.budget) : '미설정')),
+      button('월 예산 설정', () => editBudget(summary.budget), 'ghost')),
+    summary.rows.length ? button('+ 수입·지출 입력', () => editMoney(), 'primary wide') : null,
+    summary.rows.length ? null : emptyState('wallet', '아직 기록된 지출이 없어요.', '수입·지출을 입력하면 통계가 만들어져요.', '+ 수입·지출 입력', () => editMoney()),
+    await trendCard(month),
+    Object.keys(byCategory).length ? card('카테고리별 지출',
+      Object.entries(byCategory).sort((a, b) => b[1] - a[1]).map(([name, amount]) => el('div', { className: 'category' },
+        el('div', { className: 'row between' }, el('span', {}, name), el('strong', {}, won(amount))),
+        el('progress', { max: summary.expense, value: amount, 'aria-label': `${name} 비율` })))) : null,
+    summary.rows.length ? card('내역', summary.rows.map((r) => el('div', { className: 'item' },
+      el('span', { className: 'avatar', 'aria-hidden': 'true' }, r.category[0]),
       el('div', { className: 'grow' }, el('strong', {}, r.memo || r.category),
         el('p', { className: 'sub' }, `${r.date} · ${r.category}`)),
-      el('span', { className: r.type === '지출' ? 'badge hot' : 'badge' }, `${r.type === '지출' ? '-' : '+'}${won(r.amount)}`),
-      button('수정', () => editMoney(r)))) : empty('내역이 없어요.')),
-    card('고정지출', fixed.map((f) => el('div', { className: 'item' },
+      el('div', { className: 'side' },
+        el('span', { className: r.type === '지출' ? 'amount out' : 'amount in' }, `${r.type === '지출' ? '-' : '+'}${won(r.amount)}`),
+        button('수정', () => editMoney(r), 'small'))))) : null,
+    card('고정지출', fixed.length ? fixed.map((f) => el('div', { className: 'item' },
       el('div', { className: 'grow' }, el('strong', {}, f.name), el('p', { className: 'sub' }, `매달 ${f.day}일 · ${won(f.amount)}`)),
-      button('수정', () => editFixed(f)))),
-    el('p', {}, button('+ 고정지출 추가', () => editFixed()))),
+      button('수정', () => editFixed(f), 'small'))) : empty('매달 나가는 돈을 넣어 두면 날짜에 맞춰 자동으로 기록해요.'),
+    button('+ 고정지출 추가', () => editFixed(), 'soft')),
     card('거래내역 파일 올리기',
       empty('CSV 파일만 읽어요. 엑셀 파일은 "CSV UTF-8"로 다시 저장해 주세요. 저장하기 전에 내용을 보여 드려요.'),
       el('label', {}, 'CSV 파일 선택', picker)),
-  ];
+  ].filter(Boolean);
 }

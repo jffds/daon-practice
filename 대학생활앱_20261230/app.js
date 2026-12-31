@@ -6,7 +6,8 @@ const STAGE2 = [...STAGE1, 'money', 'fixed', 'settings', 'people', 'meetings'];
 const STORES = [...STAGE2, 'exams', 'absences', 'grades', 'teams', 'lectures'];
 const DAYS = ['월', '화', '수', '목', '금'];
 const MAX_FILE = 10 * 1024 * 1024;
-const TITLES = { home: '홈', timetable: '시간표', tasks: '과제·할 일', study: '학업', money: '용돈', people: '사람·약속', me: '내 정보' };
+const TITLES = { home: '홈', timetable: '시간표', tasks: '과제·할 일', study: '학업', money: '용돈', people: '사람·약속', me: '내 정보', more: '더보기' };
+const SUB_PAGES = ['study', 'people', 'me']; // '더보기' 안의 화면
 let db;
 let tab = 'home';
 
@@ -146,13 +147,14 @@ async function editClass(item = {}) {
   }));
 }
 
-async function viewTimetable() {
-  const classes = await all('classes');
+let timetableDay = null; // null이면 오늘 (주말이면 월요일)
+
+function weekGrid(classes) {
   const first = Math.min(9, ...classes.map((c) => Math.floor(minutes(c.start) / 60)));
   const last = Math.max(18, ...classes.map((c) => Math.ceil(minutes(c.end) / 60)));
   const px = 48; // 1시간 높이
   const height = `height:${(last - first) * px}px`;
-  const hours = el('div', { className: 'column', style: height },
+  const hours = el('div', { className: 'column hours', style: height },
     Array.from({ length: last - first }, (_, i) =>
       el('span', { className: 'hour', style: `top:${i * px}px` }, String(first + i))));
   const columns = DAYS.map((day) => el('div', { className: 'column', style: height },
@@ -163,12 +165,34 @@ async function viewTimetable() {
       title: `${c.name} ${c.start}~${c.end} ${c.room} ${c.professor}`,
       onclick: () => editClass(c),
     }, el('strong', {}, c.name), el('br'), c.room))));
-  return [
-    button('+ 수업 추가', () => editClass(), 'primary wide'),
-    card('', el('div', { className: 'grid' },
-      el('span'), DAYS.map((d) => el('span', { className: 'day' }, d)), hours, columns)),
-    empty('수업 칸을 누르면 수정하거나 삭제할 수 있어요.'),
-  ];
+  return el('section', { className: 'card full' }, el('div', { className: 'grid' },
+    el('span'), DAYS.map((d) => el('span', { className: 'day' }, d)), hours, columns),
+  empty('수업 칸을 누르면 수정하거나 삭제할 수 있어요.'));
+}
+
+const classCard = (c) => el('button', { type: 'button', className: 'item class-card', onclick: () => editClass(c) },
+  el('span', { className: 'time' }, el('strong', {}, c.start), el('span', {}, c.end)),
+  el('span', { className: 'grow' }, el('strong', {}, c.name),
+    el('span', { className: 'sub' }, [c.room, c.professor].filter(Boolean).join(' · ') || '강의실·교수님 미입력')),
+  icon('chevron'));
+
+async function viewTimetable() {
+  const classes = await all('classes');
+  const selected = timetableDay || (DAYS.includes(todayName()) ? todayName() : '월');
+  const tabs = el('div', { className: 'segmented' }, [...DAYS, '주간'].map((name) => el('button', {
+    type: 'button',
+    className: name === selected ? 'on' : '',
+    'aria-pressed': String(name === selected),
+    onclick: () => { timetableDay = name; render().catch(fail); },
+  }, name)));
+  const addClass = () => editClass(DAYS.includes(selected) ? { day: selected } : {});
+  if (selected === '주간') return [tabs, button('+ 수업 추가', addClass, 'primary wide'), weekGrid(classes)];
+  const list = classes.filter((c) => c.day === selected).sort((a, b) => a.start.localeCompare(b.start));
+  if (!list.length) {
+    return [tabs, emptyState('calendar', selected === todayName() ? '오늘은 여유로운 하루네요!' : `${selected}요일은 수업이 없어요`,
+      '수업을 추가하면 시간 순서로 보여 드려요.', '+ 수업 추가', addClass)];
+  }
+  return [tabs, button('+ 수업 추가', addClass, 'primary wide'), ...list.map(classCard)];
 }
 
 /* ---------- 과제·할 일 ---------- */
@@ -177,17 +201,18 @@ const byUrgency = (a, b) => Number(a.done) - Number(b.done)
   || a.title.localeCompare(b.title, 'ko');
 
 function badge(task) {
-  if (task.done) return el('span', { className: 'badge' }, '완료');
-  if (!task.due) return el('span', { className: 'badge' }, '기한 없음');
+  if (task.done) return el('span', { className: 'badge plain' }, '완료');
+  if (!task.due) return el('span', { className: 'badge plain' }, '기한 없음');
   const left = daysLeft(task.due);
   const text = left < 0 ? `${-left}일 지남` : left === 0 ? 'D-DAY' : `D-${left}`;
-  return el('span', { className: left <= 3 ? 'badge hot' : 'badge' }, text);
+  return el('span', { className: left <= URGENT_DAYS ? 'badge hot' : left <= 7 ? 'badge' : 'badge plain' }, text);
 }
 
 function taskRow(task) {
-  const period = [task.start, task.due].some(Boolean) ? `${task.start || ''} ~ ${task.due || ''}` : '';
+  const date = (value) => el('span', { className: 'nowrap' }, value || '');
+  const period = task.start || task.due ? [date(task.start), ' ~ ', date(task.due)] : null;
   const notStarted = !task.done && task.start && task.start > today() ? '시작 전' : '';
-  return el('div', { className: task.done ? 'item done' : 'item' },
+  return el('div', { className: task.done ? 'item task done' : 'item task' },
     el('input', {
       type: 'checkbox',
       checked: task.done,
@@ -199,9 +224,9 @@ function taskRow(task) {
     }),
     el('div', { className: 'grow' },
       el('strong', {}, task.title),
-      el('p', { className: 'sub' }, [task.kind, task.subject, period, notStarted].filter(Boolean).join(' · '))),
-    badge(task),
-    button('열기', () => editTask(task)));
+      el('p', { className: 'sub' }, [task.kind, task.subject, notStarted].filter(Boolean).join(' · ')),
+      period && el('p', { className: 'sub' }, period)),
+    el('div', { className: 'side' }, badge(task), button('열기', () => editTask(task), 'small')));
 }
 
 async function editTask(task = {}) {
@@ -285,41 +310,103 @@ async function materialBox(taskId) {
 
 async function viewTasks() {
   const tasks = (await all('tasks')).sort(byUrgency);
-  return [
-    button('+ 과제·할 일 추가', () => editTask(), 'primary wide'),
-    card('급한 순', tasks.length ? tasks.map(taskRow) : empty('등록한 과제나 할 일이 없어요.')),
+  if (!tasks.length) {
+    return [emptyState('check', '아직 등록한 과제가 없어요', '과제와 할 일을 추가하면 급한 순서로 정리해 드려요.', '+ 과제·할 일 추가', () => editTask())];
+  }
+  const homework = tasks.filter((t) => t.kind === '과제');
+  const finished = homework.filter((t) => t.done).length;
+  const open = tasks.filter((t) => !t.done);
+  const left = (t) => (t.due ? daysLeft(t.due) : null);
+  const groups = [
+    ['긴급', open.filter((t) => t.due && left(t) <= URGENT_DAYS)],
+    ['이번 주', open.filter((t) => t.due && left(t) > URGENT_DAYS && left(t) <= 7)],
+    ['이후', open.filter((t) => t.due && left(t) > 7)],
+    ['기한 없음', open.filter((t) => !t.due)],
+    ['완료', tasks.filter((t) => t.done)],
   ];
+  return [
+    summaryCard(
+      donut(finished, homework.length, percent(finished, homework.length), '과제 완료율',
+        homework.length ? `${finished} / ${homework.length}개` : '과제 없음'),
+      el('div', { className: 'stats' }, stat('남은 일', `${open.length}개`), stat('긴급', `${groups[0][1].length}개`), stat('끝낸 일', `${tasks.length - open.length}개`))),
+    button('+ 과제·할 일 추가', () => editTask(), 'primary wide'),
+    !open.length && emptyState('check', '모든 과제를 완료했어요!', '새 과제가 생기면 위 버튼으로 추가해 주세요.'),
+    ...groups.filter(([, list]) => list.length).map(([title, list]) => card(`${title} ${list.length}`, list.map(taskRow))),
+  ].filter(Boolean);
 }
 
 /* ---------- 홈 ---------- */
+function goTo(target) {
+  tab = target;
+  render().catch(fail);
+}
+
 async function viewHome() {
   const day = todayName();
-  const classes = (await all('classes')).filter((c) => c.day === day).sort((a, b) => a.start.localeCompare(b.start));
-  const tasks = (await all('tasks')).filter((t) => !t.done).sort(byUrgency);
+  const everyClass = await all('classes');
+  const classes = everyClass.filter((c) => c.day === day).sort((a, b) => a.start.localeCompare(b.start));
+  const allTasks = await all('tasks');
+  const tasks = allTasks.filter((t) => !t.done).sort(byUrgency);
   const urgent = tasks.filter((t) => t.kind === '과제' && t.due && daysLeft(t.due) <= 7);
   const todos = tasks.filter((t) => t.kind === '할 일' && (!t.start || t.start <= today()));
   const meetings = await all('meetings');
-  const everyClass = await all('classes');
   const todayMeetings = meetings.filter((m) => m.date === today()).sort((a, b) => a.start.localeCompare(b.start));
   const money = await monthSummary(thisMonth());
   const exams = (await all('exams')).filter((e) => e.date >= today() && daysLeft(e.date) <= 14)
     .sort((a, b) => a.date.localeCompare(b.date));
   const teams = (await all('teams')).filter((t) => t.due && daysLeft(t.due) >= 0 && daysLeft(t.due) <= 7);
+  const profile = (await all('profile'))[0] || {};
+  const [year, month, date] = today().split('-').map(Number);
+  const heroStat = (label, count, target) => el('button', { type: 'button', onclick: () => goTo(target) },
+    el('strong', {}, String(count)), el('span', {}, label));
+
+  // 과제 빈 화면 문구는 실제 상태에 맞춰요.
+  const homework = allTasks.filter((t) => t.kind === '과제');
+  const noUrgent = !homework.length ? '등록한 과제가 없어요'
+    : homework.every((t) => t.done) ? '모든 과제를 완료했어요!' : '급한 과제가 없어요';
+
   return [
+    el('section', { className: 'hero' },
+      el('p', { className: 'eyebrow' }, 'CAMPUS LIFE'),
+      el('h2', {}, profile.name ? `${profile.name}님, 안녕하세요` : '안녕하세요'),
+      el('p', { className: 'date' }, `${year}년 ${month}월 ${date}일 ${day}요일`),
+      el('div', { className: 'hero-stats' },
+        heroStat('오늘 수업', classes.length, 'timetable'),
+        heroStat('마감 임박', urgent.length, 'tasks'),
+        heroStat('오늘 약속', todayMeetings.length, 'people'))),
     location.protocol.startsWith('http') && !token()
-      && card('동기화', empty('내 정보 탭에서 로그인하면 다른 기기와 내용이 같아져요.')),
-    card('이번 달 남은 용돈', remainBlock(money)),
-    card('오늘 수업', classes.length ? classes.map((c) => el('div', { className: 'item' },
-      el('span', { className: 'badge' }, c.start),
-      el('div', { className: 'grow' }, el('strong', {}, c.name),
-        el('p', { className: 'sub' }, [`~${c.end}`, c.room, c.professor].filter(Boolean).join(' · ')))))
-      : empty('오늘은 등록된 수업이 없어요.')),
-    card('마감 임박 과제 (7일 이내·지난 것)', urgent.length ? urgent.map(taskRow) : empty('급한 과제가 없어요.')),
+      && el('section', { className: 'card full notice' }, empty('내 정보에서 로그인하면 다른 기기와 내용이 같아져요.'), button('로그인하러 가기', () => goTo('me'), 'soft')),
+    card('오늘 수업', classes.length ? classes.map(classCard)
+      : emptyState('calendar', '오늘은 수업이 없어요', '', '+ 수업 추가', () => editClass(), true)),
+    card('마감 임박 과제 (7일 이내·지난 것)', urgent.length ? urgent.map(taskRow)
+      : emptyState('check', noUrgent, '', '+ 과제·할 일 추가', () => editTask(), true)),
+    card('오늘 약속', todayMeetings.length ? todayMeetings.map((m) => meetingRow(m, everyClass, meetings))
+      : emptyState('clock', '오늘은 여유로운 하루네요!', '', '+ 약속 추가', () => editMeeting(), true)),
+    card('이번 달 남은 용돈', money.rows.length || money.budget
+      ? el('div', { className: 'money-mini' },
+        donut(money.expense, money.budget, percent(money.expense, money.budget), '예산 사용', '', money.budget > 0 && money.expense > money.budget),
+        el('div', { className: 'grow' }, remainBlock(money), button('용돈 보기', () => goTo('money'), 'soft')))
+      : emptyState('wallet', '아직 기록된 지출이 없어요.', '', '+ 수입·지출 입력', () => editMoney(), true)),
     card('오늘 할 일', todos.length ? todos.map(taskRow) : empty('오늘 할 일이 없어요.')),
     card('다가오는 시험 (14일 이내)', exams.length ? exams.map(examRow) : empty('2주 안에 시험이 없어요.')),
     teams.length ? card('팀플 마감 (7일 이내)', teams.map((t) => row(t.name, t.due, dday(t.due), () => editTeam(t)))) : null,
-    card('오늘 약속', todayMeetings.length ? todayMeetings.map((m) => meetingRow(m, everyClass, meetings)) : empty('오늘 약속이 없어요.')),
   ].filter(Boolean);
+}
+
+/* ---------- 더보기 ---------- */
+async function viewMore() {
+  const exams = (await all('exams')).filter((e) => e.date >= today()).length;
+  const people = (await all('people')).length;
+  const profile = (await all('profile'))[0] || {};
+  const link = (target, name, title, detail) => el('button', { type: 'button', className: 'menu-row full', onclick: () => goTo(target) },
+    el('span', { className: 'menu-icon' }, icon(name)),
+    el('span', { className: 'grow' }, el('strong', {}, title), el('span', { className: 'sub' }, detail)),
+    icon('chevron'));
+  return [
+    link('study', 'book', '학업', exams ? `다가오는 시험 ${exams}건 · 출결 · 학점` : '시험 · 출결 · 학점 · 팀플 · 녹음'),
+    link('people', 'users', '사람·약속', people ? `연락처 ${people}명 · 약속` : '친구 · 선배 · 교수님 연락처'),
+    link('me', 'user', '내 정보', [profile.school, profile.major].filter(Boolean).join(' · ') || '프로필 · 동기화 · 알림 · 백업'),
+  ];
 }
 
 /* ---------- 내 정보 ---------- */
@@ -339,17 +426,20 @@ async function viewMe() {
     },
   });
   return [
+    summaryCard(avatar(profile.name),
+      el('div', { className: 'who' }, el('h2', {}, profile.name || '이름 미입력'),
+        el('p', {}, [profile.school, profile.major].filter(Boolean).join(' · ') || '학교 정보를 입력해 주세요'))),
     card('프로필',
-      PROFILE.map(([key, label]) => el('div', { className: 'item' },
+      PROFILE.map(([key, label]) => el('div', { className: 'item info' },
         el('div', { className: 'grow' }, el('p', { className: 'sub' }, label), profile[key] || '미입력'))),
       button('프로필 수정', () => openForm('프로필 수정',
         PROFILE.map(([key, label, props]) => field(label, key, profile[key], props)),
-        (data) => put('profile', { ...data, id: 'me' })), 'primary')),
+        (data) => put('profile', { ...data, id: 'me' })), 'primary wide')),
     syncCard(),
     alertCard(),
     card('백업',
       empty('가끔 백업 파일을 내보내 두세요. 백업 파일에는 개인정보가 들어 있으니 다른 사람에게 보내지 마세요.'),
-      el('p', {}, button('백업 내보내기', exportBackup)),
+      el('p', {}, button('백업 내보내기', exportBackup, 'soft')),
       el('label', {}, '백업 불러오기 (지금 데이터는 백업 내용으로 바뀌어요)', picker)),
   ];
 }
@@ -435,21 +525,38 @@ async function importBackup(file) {
 }
 
 /* ---------- 시작 ---------- */
-const VIEWS = { home: viewHome, timetable: viewTimetable, tasks: viewTasks, study: viewStudy, money: viewMoney, people: viewPeople, me: viewMe };
+const VIEWS = { home: viewHome, timetable: viewTimetable, tasks: viewTasks, study: viewStudy, money: viewMoney, people: viewPeople, me: viewMe, more: viewMore };
+let shownTab = null;
 async function render() {
   const current = tab;
   const content = await VIEWS[current]();
   if (current !== tab) return; // 그사이 다른 탭을 눌렀으면 그리지 않아요.
-  document.getElementById('view').replaceChildren(...content);
+  const view = document.getElementById('view');
+  view.replaceChildren(...content);
+  document.body.dataset.tab = current;
   document.getElementById('page-title').textContent = TITLES[current];
   document.getElementById('today-label').textContent = `${today()} (${todayName()})`;
-  document.querySelectorAll('nav button').forEach((b) => {
-    if (b.dataset.tab === current) b.setAttribute('aria-current', 'page');
-    else b.removeAttribute('aria-current');
+  document.getElementById('back').hidden = !SUB_PAGES.includes(current);
+  const menu = SUB_PAGES.includes(current) ? 'more' : current;
+  document.querySelectorAll('nav button').forEach((b, index) => {
+    if (b.dataset.tab === menu) {
+      b.setAttribute('aria-current', 'page');
+      b.parentElement.style.setProperty('--index', index);
+    } else b.removeAttribute('aria-current');
   });
+  // 화면을 옮겼을 때만 부드럽게 나타나요. 저장 후 다시 그릴 때는 움직이지 않아요.
+  if (shownTab !== current) {
+    shownTab = current;
+    window.scrollTo(0, 0);
+    view.classList.remove('enter');
+    void view.offsetWidth;
+    view.classList.add('enter');
+  }
+  await updateNavDots();
 }
 document.querySelectorAll('nav button').forEach((b) =>
-  b.addEventListener('click', () => { tab = b.dataset.tab; render().catch(fail); }));
+  b.addEventListener('click', () => goTo(b.dataset.tab)));
+document.getElementById('back').addEventListener('click', () => goTo('more'));
 openDB().then(async (opened) => {
   db = opened;
   await render();
