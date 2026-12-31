@@ -1,0 +1,14 @@
+# 아래에 적은 화면 파일만 인터넷에 올려요.
+*
+!index.html
+!style.css
+!app.js
+!money.js
+!people.js
+!study.js
+!alerts.js
+!sync.js
+!sw.js
+!manifest.webmanifest
+!icon-192.png
+!icon-512.png

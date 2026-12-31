@@ -1,0 +1,8 @@
+{
+  "name": "campus-life",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-09-01",
+  "preview_urls": false,
+  "assets": { "directory": ".", "binding": "ASSETS" },
+  "d1_databases": [{ "binding": "DB", "database_name": "campus-life-db", "database_id": "570a8234-9ec2-4640-a0d3-cae67c1f547b" }]
+}
