@@ -1,6 +1,6 @@
 // 인터넷이 될 때는 항상 새 파일을 받고, 안 될 때만 저장해 둔 화면을 보여 줘요.
-const CACHE = 'campus-life-v2';
-const FILES = ['./', 'style.css', 'ui.js', 'app.js', 'money.js', 'people.js', 'study.js', 'alerts.js', 'sync.js',
+const CACHE = 'campus-life-v5';
+const FILES = ['./', 'style.css', 'ui.js', 'universities.js', 'school.js', 'majors.js', 'calendar.js', 'app.js', 'money.js', 'people.js', 'study.js', 'alerts.js', 'sync.js', 'google.js',
   'manifest.webmanifest', 'icon-navy-192.png', 'icon-navy-512.png', 'fonts/PretendardVariable.woff2'];
 
 self.addEventListener('install', (event) => {

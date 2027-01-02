@@ -8,6 +8,7 @@
 !study.js
 !alerts.js
 !sync.js
+!google.js
 !sw.js
 !manifest.webmanifest
 !icon-192.png
@@ -15,5 +16,11 @@
 !icon-navy-192.png
 !icon-navy-512.png
 !ui.js
+!universities.js
+!school.js
+!calendar.js
+!majors.js
+!majors/
+!majors/*.json
 !fonts/
 !fonts/PretendardVariable.woff2

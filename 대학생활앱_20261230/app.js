@@ -14,7 +14,7 @@ let tab = 'home';
 /* ---------- 저장소 ---------- */
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('campus-life', 4);
+    const req = indexedDB.open(dbName(), 4); // 계정마다 저장 공간이 따로예요.
     // 없는 저장소만 만들어요. 이미 저장한 데이터는 그대로예요.
     req.onupgradeneeded = () => [...STORES, 'outbox'].filter((s) => !req.result.objectStoreNames.contains(s))
       .forEach((s) => req.result.createObjectStore(s, { keyPath: 'id' }));
@@ -343,22 +343,14 @@ function goTo(target) {
 
 async function viewHome() {
   const day = todayName();
-  const everyClass = await all('classes');
-  const classes = everyClass.filter((c) => c.day === day).sort((a, b) => a.start.localeCompare(b.start));
   const allTasks = await all('tasks');
   const tasks = allTasks.filter((t) => !t.done).sort(byUrgency);
   const urgent = tasks.filter((t) => t.kind === '과제' && t.due && daysLeft(t.due) <= 7);
   const todos = tasks.filter((t) => t.kind === '할 일' && (!t.start || t.start <= today()));
-  const meetings = await all('meetings');
-  const todayMeetings = meetings.filter((m) => m.date === today()).sort((a, b) => a.start.localeCompare(b.start));
+  const schedule = await loadSchedule();
   const money = await monthSummary(thisMonth());
-  const exams = (await all('exams')).filter((e) => e.date >= today() && daysLeft(e.date) <= 14)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const teams = (await all('teams')).filter((t) => t.due && daysLeft(t.due) >= 0 && daysLeft(t.due) <= 7);
   const profile = (await all('profile'))[0] || {};
   const [year, month, date] = today().split('-').map(Number);
-  const heroStat = (label, count, target) => el('button', { type: 'button', onclick: () => goTo(target) },
-    el('strong', {}, String(count)), el('span', {}, label));
 
   // 과제 빈 화면 문구는 실제 상태에 맞춰요.
   const homework = allTasks.filter((t) => t.kind === '과제');
@@ -369,27 +361,19 @@ async function viewHome() {
     el('section', { className: 'hero' },
       el('p', { className: 'eyebrow' }, 'CAMPUS LIFE'),
       el('h2', {}, profile.name ? `${profile.name}님, 안녕하세요` : '안녕하세요'),
-      el('p', { className: 'date' }, `${year}년 ${month}월 ${date}일 ${day}요일`),
-      el('div', { className: 'hero-stats' },
-        heroStat('오늘 수업', classes.length, 'timetable'),
-        heroStat('마감 임박', urgent.length, 'tasks'),
-        heroStat('오늘 약속', todayMeetings.length, 'people'))),
+      el('p', { className: 'date' }, `${year}년 ${month}월 ${date}일 ${day}요일`)),
+    calendarCard(schedule),
+    agendaCard(schedule),
     location.protocol.startsWith('http') && !token()
-      && el('section', { className: 'card full notice' }, empty('내 정보에서 로그인하면 다른 기기와 내용이 같아져요.'), button('로그인하러 가기', () => goTo('me'), 'soft')),
-    card('오늘 수업', classes.length ? classes.map(classCard)
-      : emptyState('calendar', '오늘은 수업이 없어요', '', '+ 수업 추가', () => editClass(), true)),
+      && el('section', { className: 'card full notice' }, empty('내 정보에서 로그인하거나 가입하면 다른 기기와 내용이 같아져요.'), button('로그인·회원가입', () => goTo('me'), 'soft')),
     card('마감 임박 과제 (7일 이내·지난 것)', urgent.length ? urgent.map(taskRow)
       : emptyState('check', noUrgent, '', '+ 과제·할 일 추가', () => editTask(), true)),
-    card('오늘 약속', todayMeetings.length ? todayMeetings.map((m) => meetingRow(m, everyClass, meetings))
-      : emptyState('clock', '오늘은 여유로운 하루네요!', '', '+ 약속 추가', () => editMeeting(), true)),
     card('이번 달 남은 용돈', money.rows.length || money.budget
       ? el('div', { className: 'money-mini' },
         donut(money.expense, money.budget, percent(money.expense, money.budget), '예산 사용', '', money.budget > 0 && money.expense > money.budget),
         el('div', { className: 'grow' }, remainBlock(money), button('용돈 보기', () => goTo('money'), 'soft')))
       : emptyState('wallet', '아직 기록된 지출이 없어요.', '', '+ 수입·지출 입력', () => editMoney(), true)),
     card('오늘 할 일', todos.length ? todos.map(taskRow) : empty('오늘 할 일이 없어요.')),
-    card('다가오는 시험 (14일 이내)', exams.length ? exams.map(examRow) : empty('2주 안에 시험이 없어요.')),
-    teams.length ? card('팀플 마감 (7일 이내)', teams.map((t) => row(t.name, t.due, dday(t.due), () => editTeam(t)))) : null,
   ].filter(Boolean);
 }
 
@@ -431,17 +415,25 @@ async function viewMe() {
         el('p', {}, [profile.school, profile.major].filter(Boolean).join(' · ') || '학교 정보를 입력해 주세요'))),
     card('프로필',
       PROFILE.map(([key, label]) => el('div', { className: 'item info' },
-        el('div', { className: 'grow' }, el('p', { className: 'sub' }, label), profile[key] || '미입력'))),
-      button('프로필 수정', () => openForm('프로필 수정',
-        PROFILE.map(([key, label, props]) => field(label, key, profile[key], props)),
-        (data) => put('profile', { ...data, id: 'me' })), 'primary wide')),
+        el('div', { className: 'grow' }, el('p', { className: 'sub' }, label), profile[key] || '미입력'),
+        key === 'school' && profile.school ? homepageLink(findSchool(profile.school, profile.location)) : null)),
+      button('프로필 수정', () => {
+        const school = schoolPicker(profile.school);
+        openForm('프로필 수정', PROFILE.map(([key, label, props]) => {
+          if (key === 'school') return school;
+          if (key === 'major') return majorPicker(school, profile.major);
+          return field(label, key, profile[key], props);
+        }), (data) => put('profile', { ...data, id: 'me' }));
+      }, 'primary wide')),
+    await majorCard(profile),
     syncCard(),
+    googleCard(),
     alertCard(),
     card('백업',
       empty('가끔 백업 파일을 내보내 두세요. 백업 파일에는 개인정보가 들어 있으니 다른 사람에게 보내지 마세요.'),
       el('p', {}, button('백업 내보내기', exportBackup, 'soft')),
       el('label', {}, '백업 불러오기 (지금 데이터는 백업 내용으로 바뀌어요)', picker)),
-  ];
+  ].filter(Boolean);
 }
 
 /* ---------- 백업 ---------- */
@@ -561,6 +553,7 @@ openDB().then(async (opened) => {
   db = opened;
   await render();
   startSync();
+  initGoogle().catch(console.error);
   await notifyDue();
   setInterval(() => notifyDue().catch(console.error), 10 * 60 * 1000);
 }).catch(fail);
